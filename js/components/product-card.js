@@ -4,7 +4,7 @@
 // ============================================================
 
 import { formatGs } from './currency.js';
-import { getProductType, getComboPrice, getClubPrice } from '../utils/product-types.js';
+import { getProductType, getComboPrice, getClubPrice, getPedidosYaPrice } from '../utils/product-types.js';
 import { getParaguayDayOfWeek } from '../utils/date-utils.js';
 
 /**
@@ -13,6 +13,7 @@ import { getParaguayDayOfWeek } from '../utils/date-utils.js';
  * @param {Object} [opts] - Opciones de render
  * @param {boolean} [opts.compact=false] - Versión compacta (cliente móvil)
  * @param {boolean} [opts.isClient=false] - Indica si es el portal público de clientes (oculta promos fuera de día)
+ * @param {boolean} [opts.pedidosYa=false] - POS en vista PedidosYa: muestra solo el precio PedidosYa
  * @returns {string} HTML string
  */
 export function renderProductCard(product, opts = {}) {
@@ -44,6 +45,31 @@ export function renderProductCard(product, opts = {}) {
     const badgesHtml = floatingBadges.length > 0 
         ? `<div class="product-card__badges">${floatingBadges.join('')}</div>` 
         : '';
+
+    // Vista PedidosYa (POS): un solo botón con el precio PedidosYa, sin badges de local
+    if (opts.pedidosYa) {
+        const pyPrice = getPedidosYaPrice(product);
+        return `
+        <div class="product-card ${compact ? 'product-card--compact' : ''}" data-id="${product.id}" data-pedidosya="1">
+            <div class="product-card__image">
+                <img src="${imageSrc}" alt="${product.name}" loading="lazy">
+                <div class="product-card__badges"><span class="product-badge" style="background: #FA0050; color: #FFF;">🛵 PEDIDOSYA</span></div>
+            </div>
+            <div class="product-card__content">
+                <div class="product-card__info">
+                    <h3 class="product-card__title" title="${product.name}">${product.name}</h3>
+                    <p class="product-card__ingredients">${(product.ingredients || []).join(', ')}</p>
+                </div>
+                <div class="product-card__actions">
+                    <button class="btn btn-action-single btn-add-pedidosya" data-id="${product.id}" style="border-color: #FA0050;">
+                        <span>🛵 Agregar</span>
+                        <span class="single-price">${formatGs(pyPrice)}</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+    }
 
     const btnActions = renderActionsByType(type, product, comboPrice, { compact, isClient });
 

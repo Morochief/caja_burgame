@@ -48,7 +48,8 @@ export function createCart() {
 
             items.forEach(item => {
                 // El precio editado a mano gana: el toggle Club no lo pisa.
-                if (item.manualPrice) return;
+                // Los items PedidosYa mantienen siempre su precio PedidosYa.
+                if (item.manualPrice || item.pedidosYa) return;
 
                 const entry = clubLookup[item.productId];
                 const product = entry && entry.club_price !== undefined ? entry : null;
@@ -119,6 +120,36 @@ export function createCart() {
             }
         },
 
+        /**
+         * Agrega un producto a su precio PedidosYa (pedido hecho por PedidosYa).
+         * El precio Club no aplica a estos items.
+         */
+        addPedidosYa(product, pedidosYaPrice) {
+            const fullName = `${product.name} (PedidosYa)`;
+            const existingIdx = items.findIndex(ci =>
+                ci.productId === product.id && ci.pedidosYa && ci.price === pedidosYaPrice && (ci.customNotes || '') === ''
+            );
+
+            if (existingIdx >= 0) {
+                items[existingIdx].quantity++;
+            } else {
+                items.push({
+                    productId: product.id,
+                    productName: fullName,
+                    price: pedidosYaPrice,
+                    basePrice: pedidosYaPrice,
+                    clubApplied: false,
+                    pedidosYa: true,
+                    quantity: 1,
+                    isCombo: false,
+                    customNotes: ''
+                });
+            }
+        },
+
+        /** true si el carrito tiene items vendidos por PedidosYa */
+        get hasPedidosYa() { return items.some(i => i.pedidosYa); },
+
         /** Incrementa cantidad del item idx */
         inc(idx) {
             if (items[idx]) items[idx].quantity++;
@@ -160,6 +191,11 @@ export function createCart() {
             if (!items[idx]) return;
             const item = items[idx];
             item.manualPrice = false;
+            if (item.pedidosYa) {
+                item.price = item.basePrice;
+                item.clubApplied = false;
+                return;
+            }
             const entry = clubLookup && clubLookup[item.productId];
             const product = entry && entry.club_price !== undefined ? entry : null;
             const club = product ? product.club_price : null;

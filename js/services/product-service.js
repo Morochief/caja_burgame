@@ -165,12 +165,41 @@ export async function getAllAdmin() {
 }
 
 export async function saveProduct(productData) {
-    const result = productData.id ? await _updateProduct(productData) : await _insertProduct(productData);
+    let result;
+    try {
+        result = productData.id ? await _updateProduct(productData) : await _insertProduct(productData);
+    } catch (err) {
+        // Si todavía no se corrió sql/add_pedidosya.sql, las columnas no existen:
+        // se guarda igual el resto del producto y se avisa que PedidosYa no se guardó.
+        if (!isMissingPedidosYaColumn(err)) throw err;
+        result = productData.id ? await _updateProduct(productData, false) : await _insertProduct(productData, false);
+        invalidateProductCache();
+        if (productData.pedidosya_enabled) {
+            const warn = new Error('Falta correr la migración sql/add_pedidosya.sql: el producto se guardó sin los datos de PedidosYa.');
+            warn.code = 'PEDIDOSYA_MIGRATION_MISSING';
+            throw warn;
+        }
+        return result;
+    }
     invalidateProductCache(); // Invalidar cache tras mutación
     return result;
 }
 
-async function _updateProduct(productData) {
+function isMissingPedidosYaColumn(err) {
+    const msg = `${err?.message || ''} ${err?.details || ''}`.toLowerCase();
+    return msg.includes('pedidosya');
+}
+
+// Campos PedidosYa (se omiten si la migración todavía no existe en la DB)
+function pedidosYaFields(productData, include) {
+    if (!include) return {};
+    return {
+        pedidosya_enabled: !!productData.pedidosya_enabled,
+        pedidosya_price: productData.pedidosya_price || null
+    };
+}
+
+async function _updateProduct(productData, includePedidosYa = true) {
     const { data, error } = await supabase.from('products')
         .update({
             name: productData.name,
@@ -179,6 +208,7 @@ async function _updateProduct(productData) {
             combo_price: productData.combo_price || null,
             promo_price: productData.promo_price || null,
             club_price: productData.club_price || null,
+            ...pedidosYaFields(productData, includePedidosYa),
             price_1x: productData.price_1x || null,
             price_2x1: productData.price_2x1 || null,
             price_libre: productData.price_libre || null,
@@ -194,7 +224,7 @@ async function _updateProduct(productData) {
     return data;
 }
 
-async function _insertProduct(productData) {
+async function _insertProduct(productData, includePedidosYa = true) {
     const { data, error } = await supabase.from('products')
         .insert([{
             name: productData.name,
@@ -203,6 +233,7 @@ async function _insertProduct(productData) {
             combo_price: productData.combo_price || null,
             promo_price: productData.promo_price || null,
             club_price: productData.club_price || null,
+            ...pedidosYaFields(productData, includePedidosYa),
             price_1x: productData.price_1x || null,
             price_2x1: productData.price_2x1 || null,
             price_libre: productData.price_libre || null,

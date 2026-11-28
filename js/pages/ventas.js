@@ -12,6 +12,10 @@ import { initChat } from '../components/chat-ui.js';
 import { qrAuthService } from '../services/qr-auth-service.js';
 import { tabService } from '../services/tab-service.js';
 import { supabase } from '../supabase-client.js';
+import { getPedidosYaPrice, isPedidosYaProduct } from '../utils/product-types.js';
+
+// Pestaña especial del catálogo: productos de PedidosYa a su precio PedidosYa
+const PEDIDOSYA_CAT = '__pedidosya__';
 
 let currentCategory = 'all';
 let searchQuery = '';
@@ -114,6 +118,9 @@ function renderCategoriesHtml() {
                 ${cat.icon || '🍔'} ${cat.name}
             </button>
         `).join('')}
+        <button class="category-tab ${currentCategory === PEDIDOSYA_CAT ? 'active' : ''}" data-cat="${PEDIDOSYA_CAT}" title="Productos y precios de PedidosYa">
+            🛵 PedidosYa
+        </button>
     `;
 }
 
@@ -203,8 +210,11 @@ async function loadVentasData(container, hadCachedInitial = false) {
 // ============================================================
 function renderProductsGrid() {
     let filtered = products;
+    const pyView = currentCategory === PEDIDOSYA_CAT;
 
-    if (currentCategory !== 'all') {
+    if (pyView) {
+        filtered = filtered.filter(p => isPedidosYaProduct(p));
+    } else if (currentCategory !== 'all') {
         filtered = filtered.filter(p => p.category_id === currentCategory);
     }
 
@@ -217,12 +227,12 @@ function renderProductsGrid() {
         return `
             <div class="products-empty">
                 <div class="empty-icon">🎮</div>
-                <p>No se encontraron productos disponibles</p>
+                <p>${pyView && !searchQuery.trim() ? 'No hay productos marcados para PedidosYa (marcalos en Menú → Precios)' : 'No se encontraron productos disponibles'}</p>
             </div>
         `;
     }
 
-    return filtered.map(product => renderProductCard(product)).join('');
+    return filtered.map(product => renderProductCard(product, { pedidosYa: pyView })).join('');
 }
 
 function setupCategoryEvents(container) {
@@ -949,14 +959,35 @@ function attachProductClickEvents(container) {
         });
     });
 
+    container.querySelectorAll('.btn-add-pedidosya').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const product = products.find(p => p.id === btn.dataset.id);
+            if (product) addPedidosYaToCart(container, product);
+        });
+    });
+
     container.querySelectorAll('.product-card').forEach(card => {
         card.addEventListener('click', () => {
             const product = products.find(p => p.id === card.dataset.id);
             if (!product) return;
+            if (card.dataset.pedidosya) {
+                addPedidosYaToCart(container, product);
+                return;
+            }
             cart.addProduct(product, false);
             updateTicketUI(container);
         });
     });
+}
+
+// Agrega un producto a su precio PedidosYa. Un pedido PedidosYa va como Delivery.
+function addPedidosYaToCart(container, product) {
+    const pyPrice = getPedidosYaPrice(product);
+    if (!pyPrice) return;
+    cart.addPedidosYa(product, pyPrice);
+    if (currentOrderMode === 'salon') currentOrderMode = 'delivery';
+    updateTicketUI(container);
 }
 
 // ============================================================
@@ -1034,7 +1065,8 @@ async function sendOrderToKitchen(container, options = {}) {
     const customerName = customerInput ? customerInput.value.trim() : currentCustomerName.trim();
 
     const modeLabels = { salon: '🍽️ SALÓN', llevar: '🥡 LLEVAR', delivery: '🛵 DELIVERY' };
-    const modeTag = `[${modeLabels[currentOrderMode] || '🍽️ SALÓN'}]`;
+    // Pedidos con items PedidosYa llevan además la etiqueta [🛵 PEDIDOSYA] para cocina y reportes
+    const modeTag = `[${modeLabels[currentOrderMode] || '🍽️ SALÓN'}]${cart.hasPedidosYa ? ' [🛵 PEDIDOSYA]' : ''}`;
 
     // 1. La modalidad va en NOTAS para que Cocina (KDS) y tickets la vean claramente.
     // NUNCA en el nombre del cliente para evitar ensuciar la base de datos de clientes CRM.

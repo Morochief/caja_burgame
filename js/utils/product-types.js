@@ -42,3 +42,19 @@ export function getComboPrice(product) {
 export function getClubPrice(product) {
     return product && product.club_price ? product.club_price : null;
 }
+
+/**
+ * Precio PedidosYa de un producto.
+ * Devuelve pedidosya_price si el producto está marcado para PedidosYa
+ * y tiene precio cargado; si no, null (no se ofrece en PedidosYa).
+ */
+export function getPedidosYaPrice(product) {
+    if (!product || !product.pedidosya_enabled) return null;
+    const price = parseInt(product.pedidosya_price, 10);
+    return price > 0 ? price : null;
+}
+
+/** true si el producto se ofrece en PedidosYa (marcado + con precio). */
+export function isPedidosYaProduct(product) {
+    return getPedidosYaPrice(product) !== null;
+}

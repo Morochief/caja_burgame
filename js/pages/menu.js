@@ -2,6 +2,10 @@ import { productService } from '../services/product-service.js';
 import { storageService } from '../services/storage-service.js';
 import { formatGs } from '../components/currency.js';
 import { showToast } from '../components/toast.js';
+import { getPedidosYaPrice, isPedidosYaProduct } from '../utils/product-types.js';
+
+// Valor especial del filtro de categoría: muestra solo productos de PedidosYa
+const PEDIDOSYA_FILTER = '__pedidosya__';
 
 let productsList = [];
 let categoriesList = [];
@@ -252,6 +256,18 @@ function renderProductModal() {
                             </div>
                         </div>
 
+                        <!-- PedidosYa (precio aparte del local) -->
+                        <div class="pedidosya-box" style="border: 1px solid rgba(250, 0, 80, 0.35); background: rgba(250, 0, 80, 0.06); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 1rem;">
+                            <label for="prod-py-enabled" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: 700; color: #FF4D7D; margin-bottom: 0.6rem;">
+                                <input type="checkbox" id="prod-py-enabled" style="accent-color: #FA0050; width: 18px; height: 18px; cursor: pointer;">
+                                🛵 Disponible en PedidosYa
+                            </label>
+                            <div class="form-group" style="margin: 0;">
+                                <label for="prod-py-price" style="font-size: 0.8rem;">Precio PedidosYa (Gs.): <span class="label-hint">Solo se usa en pedidos de PedidosYa</span></label>
+                                <input type="number" id="prod-py-price" class="form-input" style="border-color: rgba(250, 0, 80, 0.4);" placeholder="Ej: 45000" min="0" disabled>
+                            </div>
+                        </div>
+
                         <!-- Chopp / Drink Variants (Condicional) -->
                         <div id="drink-variants-box" class="chopp-variants-box" style="display: none;">
                             <h4>🍺 Variantes de Chopp Artesanal</h4>
@@ -434,7 +450,8 @@ function populateCategoryDropdowns(container) {
     const catFilter = container.querySelector('#menu-filter-category');
     if (catFilter) {
         catFilter.innerHTML = `<option value="all">Todas las categorías</option>` +
-            categoriesList.map(c => `<option value="${c.id}" ${menuFilter.category === c.id ? 'selected' : ''}>${c.icon ? c.icon + ' ' : ''}${c.name}</option>`).join('');
+            categoriesList.map(c => `<option value="${c.id}" ${menuFilter.category === c.id ? 'selected' : ''}>${c.icon ? c.icon + ' ' : ''}${c.name}</option>`).join('') +
+            `<option value="${PEDIDOSYA_FILTER}" ${menuFilter.category === PEDIDOSYA_FILTER ? 'selected' : ''}>🛵 PedidosYa</option>`;
     }
     const catSelect = container.querySelector('#prod-category');
     if (catSelect) {
@@ -463,7 +480,9 @@ function getFilteredSortedProducts() {
     }
 
     // Filtro por categoría
-    if (menuFilter.category !== 'all') {
+    if (menuFilter.category === PEDIDOSYA_FILTER) {
+        list = list.filter(p => isPedidosYaProduct(p));
+    } else if (menuFilter.category !== 'all') {
         list = list.filter(p => p.category_id === menuFilter.category);
     }
 
@@ -480,7 +499,9 @@ function getFilteredSortedProducts() {
     }
 
     // Ordenamiento
-    const { field, dir } = menuSort;
+    const { dir } = menuSort;
+    // En la vista PedidosYa, "precio" ordena por el precio PedidosYa
+    const field = (menuSort.field === 'price' && menuFilter.category === PEDIDOSYA_FILTER) ? 'pedidosya_price' : menuSort.field;
     list.sort((a, b) => {
         let va = a[field], vb = b[field];
         if (typeof va === 'string') va = va.toLowerCase();
@@ -527,10 +548,32 @@ function renderMainContent(container) {
         return;
     }
 
+    const pyView = menuFilter.category === PEDIDOSYA_FILTER;
+
     if (viewMode === 'grid') {
         mainContainer.innerHTML = `
             <div class="menu-cards-grid">
-                ${pageItems.map(p => renderCardHtml(p)).join('')}
+                ${pageItems.map(p => renderCardHtml(p, pyView)).join('')}
+            </div>
+        `;
+    } else if (pyView) {
+        mainContainer.innerHTML = `
+            <div class="menu-table-container">
+                <table class="menu-table">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Categoría</th>
+                            <th>Tipo</th>
+                            <th>🛵 Precio PedidosYa</th>
+                            <th style="text-align: center;">En Carta</th>
+                            <th style="text-align: right;">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${pageItems.map(p => renderTableRowHtml(p, true)).join('')}
+                    </tbody>
+                </table>
             </div>
         `;
     } else {
@@ -586,7 +629,7 @@ function renderMainContent(container) {
     bindItemEvents(container);
 }
 
-function renderCardHtml(p) {
+function renderCardHtml(p, pyView = false) {
     const t = TYPE_CONFIG[p.product_type || 'standard'] || TYPE_CONFIG.standard;
     const catName = p.categories ? p.categories.name : 'Sin categoría';
     const catIcon = p.categories?.icon ? p.categories.icon + ' ' : '';
@@ -617,6 +660,13 @@ function renderCardHtml(p) {
                     ${ingredientsText}
                 </div>
 
+                ${pyView ? `
+                <div class="card-prices-grid">
+                    <div class="card-price-pill primary-price" style="border-color: rgba(250, 0, 80, 0.45);">
+                        <span class="price-pill-label">🛵 PedidosYa</span>
+                        <span class="price-pill-value" style="color: #FF4D7D;">${formatGs(getPedidosYaPrice(p))}</span>
+                    </div>
+                </div>` : `
                 <div class="card-prices-grid">
                     <div class="card-price-pill primary-price">
                         <span class="price-pill-label">Base / Solo</span>
@@ -635,7 +685,7 @@ function renderCardHtml(p) {
                         <span class="price-pill-label">👑 Club VIP</span>
                         <span class="price-pill-value">${p.club_price ? formatGs(p.club_price) : '—'}</span>
                     </div>
-                </div>
+                </div>`}
 
                 <div class="card-footer-actions">
                     <div class="card-switch-wrap" title="Cambiar disponibilidad en carta al instante">
@@ -660,7 +710,7 @@ function renderCardHtml(p) {
     `;
 }
 
-function renderTableRowHtml(p) {
+function renderTableRowHtml(p, pyView = false) {
     const t = TYPE_CONFIG[p.product_type || 'standard'] || TYPE_CONFIG.standard;
     const catName = p.categories ? p.categories.name : '-';
     const catIcon = p.categories?.icon ? p.categories.icon + ' ' : '';
@@ -682,11 +732,13 @@ function renderTableRowHtml(p) {
             </td>
             <td>${catIcon}${catName}</td>
             <td><span class="card-type-tag" style="color: ${t.color};">${t.label}</span></td>
+            ${pyView ? `
+            <td><strong style="color: #FF4D7D; font-family: var(--font-mono);">🛵 ${formatGs(getPedidosYaPrice(p))}</strong></td>` : `
             <td><strong style="color: var(--color-primary); font-family: var(--font-mono);">${formatGs(p.price)}</strong></td>
             <td style="font-family: var(--font-mono);">${p.combo_price ? formatGs(p.combo_price) : '-'}</td>
             <td style="font-family: var(--font-mono); color: #D8B4FE;">
                 ${p.club_price ? `👑 ${formatGs(p.club_price)}` : '-'}
-            </td>
+            </td>`}
             <td style="text-align: center;">
                 <label class="switch-toggle" title="Disponibilidad inmediata en carta">
                     <input type="checkbox" class="toggle-active-switch" data-id="${p.id}" ${p.active ? 'checked' : ''}>
@@ -771,6 +823,9 @@ function bindItemEvents(container) {
             container.querySelector('#prod-combo').value = p.combo_price || '';
             container.querySelector('#prod-promo').value = p.promo_price || '';
             container.querySelector('#prod-club').value = p.club_price || '';
+            container.querySelector('#prod-py-enabled').checked = !!p.pedidosya_enabled;
+            container.querySelector('#prod-py-price').value = p.pedidosya_price || '';
+            container.querySelector('#prod-py-price').disabled = !p.pedidosya_enabled;
             container.querySelector('#prod-ingredients').value = (p.ingredients || []).join(', ');
             container.querySelector('#prod-image-url').value = p.image_url || '';
             container.querySelector('#prod-v1').value = p.price_1x || 15000;
@@ -886,6 +941,7 @@ function bindStaticPageEvents(container) {
         container.querySelector('#modal-title').textContent = '🍔 Crear Nuevo Producto';
         form.reset();
         container.querySelector('#prod-id').value = '';
+        container.querySelector('#prod-py-price').disabled = true;
         previewTag.src = '';
         previewTag.style.display = 'none';
         previewEmpty.style.display = 'flex';
@@ -910,6 +966,13 @@ function bindStaticPageEvents(container) {
     // Mostrar u ocultar variantes de Chopp según el tipo de producto
     typeSelect?.addEventListener('change', (e) => {
         drinkVariantsBox.style.display = (e.target.value === 'chopp') ? 'block' : 'none';
+    });
+
+    // PedidosYa: el precio solo se edita si el producto está marcado
+    container.querySelector('#prod-py-enabled')?.addEventListener('change', (e) => {
+        const pyPrice = container.querySelector('#prod-py-price');
+        pyPrice.disabled = !e.target.checked;
+        if (e.target.checked) pyPrice.focus();
     });
 
     // Botón rápido para calcular precio Combo (+10.000 Gs.)
@@ -986,6 +1049,18 @@ function bindStaticPageEvents(container) {
         const combo_price = container.querySelector('#prod-combo').value ? parseInt(container.querySelector('#prod-combo').value, 10) : null;
         const promo_price = container.querySelector('#prod-promo').value ? parseInt(container.querySelector('#prod-promo').value, 10) : null;
         const club_price = container.querySelector('#prod-club').value ? parseInt(container.querySelector('#prod-club').value, 10) : null;
+        const pedidosya_enabled = container.querySelector('#prod-py-enabled').checked;
+        const pyRaw = container.querySelector('#prod-py-price').value;
+        const pedidosya_price = pyRaw ? parseInt(pyRaw, 10) : null;
+
+        if (pedidosya_enabled && (!pedidosya_price || pedidosya_price <= 0)) {
+            switchModalTab(container, 'tab-pricing');
+            container.querySelector('#prod-py-price').focus();
+            showToast({ message: 'Ingresa el precio PedidosYa o desmarca "Disponible en PedidosYa"', type: 'warning' });
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Guardar Producto';
+            return;
+        }
         const price_1x = container.querySelector('#prod-v1').value ? parseInt(container.querySelector('#prod-v1').value, 10) : 15000;
         const price_2x1 = container.querySelector('#prod-v2').value ? parseInt(container.querySelector('#prod-v2').value, 10) : 25000;
         const price_libre = container.querySelector('#prod-v3').value ? parseInt(container.querySelector('#prod-v3').value, 10) : 55000;
@@ -1015,6 +1090,8 @@ function bindStaticPageEvents(container) {
                 combo_price,
                 promo_price,
                 club_price,
+                pedidosya_enabled,
+                pedidosya_price,
                 price_1x,
                 price_2x1,
                 price_libre,
@@ -1032,7 +1109,16 @@ function bindStaticPageEvents(container) {
             renderKpiDisplay(container);
             renderMainContent(container);
         } catch (err) {
-            showToast({ message: 'Error al guardar producto: ' + err.message, type: 'error' });
+            if (err.code === 'PEDIDOSYA_MIGRATION_MISSING') {
+                // El producto se guardó; solo faltan las columnas de PedidosYa en la DB
+                showToast({ message: '⚠️ ' + err.message, type: 'warning', duration: 9000 });
+                modal.classList.add('hidden');
+                await loadData();
+                renderKpiDisplay(container);
+                renderMainContent(container);
+            } else {
+                showToast({ message: 'Error al guardar producto: ' + err.message, type: 'error' });
+            }
         } finally {
             submitBtn.disabled = false;
             submitBtn.textContent = 'Guardar Producto';
