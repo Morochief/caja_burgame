@@ -82,9 +82,18 @@ BEGIN
           AND created_at <  ((v_business_date::timestamp + INTERVAL '30 hours') AT TIME ZONE 'America/Asuncion')
     ), 1);
 
-    INSERT INTO orders (notes, cash_register_id, status, total, order_number, customer_name, tab_id, payment_method)
-    VALUES (p_notes, p_cash_register_id, v_status, v_total, v_order_number, v_customer, p_tab_id, p_payment_method)
+    INSERT INTO orders (notes, cash_register_id, status, total, order_number, customer_name, payment_method)
+    VALUES (p_notes, p_cash_register_id, v_status, v_total, v_order_number, v_customer, p_payment_method)
     RETURNING id INTO v_order_id;
+
+    -- tab_id solo existe si se aplicó sql/create_customer_tabs.sql: se guarda con SQL dinámico
+    -- para que la función no falle en bases sin esa columna.
+    IF p_tab_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'tab_id'
+    ) THEN
+        EXECUTE 'UPDATE orders SET tab_id = $1 WHERE id = $2' USING p_tab_id, v_order_id;
+    END IF;
 
     INSERT INTO order_items (order_id, product_id, product_name, price, quantity, is_combo)
     SELECT
