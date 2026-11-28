@@ -19,7 +19,7 @@ export async function getCurrentShiftSummary(cashRegisterId) {
     }
 
     const [ordersRes, expensesRes] = await Promise.all([
-        supabase.from('orders').select('*').eq('cash_register_id', cashRegisterId).not('paid_at', 'is', null),
+        supabase.from('orders').select('*').eq('cash_register_id', cashRegisterId).not('paid_at', 'is', null).neq('status', 'cancelled'),
         supabase.from('expenses').select('*').eq('cash_register_id', cashRegisterId)
     ]);
 
@@ -43,7 +43,7 @@ export async function getWeeklySales() {
     const start = addDaysToYmd(today, -7);
     const { fromIso } = getParaguayIsoRange(start, today);
 
-    const { data, error } = await supabase.from('orders').select('*').gte('created_at', fromIso).not('paid_at', 'is', null);
+    const { data, error } = await supabase.from('orders').select('*').gte('created_at', fromIso).not('paid_at', 'is', null).neq('status', 'cancelled');
     if (error) throw error;
     return data || [];
 }
@@ -55,7 +55,7 @@ export async function getTopProducts(limit = 10) {
 }
 
 export async function getPaymentBreakdown() {
-    const { data, error } = await supabase.from('orders').select('payment_method, total').not('paid_at', 'is', null);
+    const { data, error } = await supabase.from('orders').select('payment_method, total').not('paid_at', 'is', null).neq('status', 'cancelled');
     if (error) throw error;
     return data || [];
 }
@@ -76,6 +76,7 @@ export async function getDailySalesSummary(days = 30) {
         .select('total, status, payment_method, created_at, paid_at')
         .gte('created_at', fromIso)
         .not('paid_at', 'is', null)
+        .neq('status', 'cancelled')
         .order('created_at', { ascending: true });
 
     if (error) throw error;
@@ -144,7 +145,7 @@ export async function getAnalyticsByRange(fromIso, toIso) {
 
     const allOrders = ordersRes.data || [];
     const expenses = expensesRes.data || [];
-    const paidOrders = allOrders.filter(o => o.paid_at);
+    const paidOrders = allOrders.filter(o => o.paid_at && o.status !== 'cancelled');
 
     // Totales globales
     const totalSales = paidOrders.reduce((sum, o) => sum + (o.total || 0), 0);
@@ -297,7 +298,9 @@ export function calculateKitchenPerformance(orders = []) {
 
     orders.forEach(order => {
         if (!order.created_at) return;
-        const createdAt = new Date(order.created_at);
+        // El reloj de cocina arranca cuando la comanda ingresa a cocina (ordered_at).
+        // Para autopedidos que esperaron cobro en caja, created_at inflaría los tiempos.
+        const createdAt = new Date(order.ordered_at || order.created_at);
         const preparingAt = order.preparing_at ? new Date(order.preparing_at) : null;
         const readyAt = order.ready_at ? new Date(order.ready_at) : (order.delivered_at ? new Date(order.delivered_at) : null);
         const deliveredAt = order.delivered_at ? new Date(order.delivered_at) : null;

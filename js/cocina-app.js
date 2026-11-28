@@ -42,18 +42,58 @@ function acknowledgeOrder(orderId) {
     alertedOrderIds.delete(orderId);
 }
 
-function isOrderedInsert(payload) {
-    return payload.eventType === 'INSERT' && payload.new?.status === 'ordered';
+// Último estado conocido de cada comanda. Las alertas se deciden comparando contra este mapa
+// DESPUÉS de recargar desde la base, no con el payload realtime: así no suena un autopedido que
+// se insertó como 'ordered' y un instante después pasó a 'pending_payment', y tampoco depende
+// de que payload.old traiga el estado anterior (requiere REPLICA IDENTITY FULL).
+const knownStatusById = new Map();
+let statusMapSeeded = false;
+
+// Margen para órdenes recién insertadas: con la RPC vieja un autopedido se inserta como 'ordered'
+// y se pasa a 'pending_payment' en un segundo paso. Esperamos a confirmarlo antes de sonar.
+const NEW_ORDER_GRACE_MS = 2500;
+let graceRecheckTimer = null;
+const firstSeenAt = new Map();
+
+function detectNewKitchenOrders() {
+    const newlyOrdered = [];
+    let needsRecheck = false;
+    allTodayOrders.forEach(o => {
+        const prev = knownStatusById.get(o.id);
+        if (statusMapSeeded && prev === undefined && o.status === 'ordered') {
+            // Usamos el reloj local (primera vez vista) para no depender de la hora del servidor
+            if (!firstSeenAt.has(o.id)) firstSeenAt.set(o.id, Date.now());
+            if (Date.now() - firstSeenAt.get(o.id) < NEW_ORDER_GRACE_MS - 200) {
+                needsRecheck = true; // no registrar todavía: se confirma en la próxima recarga
+                return;
+            }
+        }
+        firstSeenAt.delete(o.id);
+        if (statusMapSeeded && o.status === 'ordered' && (prev === undefined || prev === 'pending_payment' || prev === 'pending_approval')) {
+            newlyOrdered.push(o.id);
+        }
+        if (o.status !== 'ordered') acknowledgeOrder(o.id);
+        knownStatusById.set(o.id, o.status);
+    });
+    statusMapSeeded = true;
+    if (needsRecheck && !graceRecheckTimer) {
+        graceRecheckTimer = setTimeout(async () => {
+            graceRecheckTimer = null;
+            await loadActiveOrders();
+            detectNewKitchenOrders().forEach(startAlertForOrder);
+            renderCocinaView();
+        }, NEW_ORDER_GRACE_MS);
+    }
+    return newlyOrdered;
 }
 
-function isOrderApprovedUpdate(payload) {
-    return payload.eventType === 'UPDATE' &&
-           payload.new?.status === 'ordered' &&
-           (payload.old?.status === 'pending_payment' || payload.old?.status === 'pending_approval');
+// Momento en que la comanda entró a cocina (autopedidos cobrados después: ordered_at)
+function kitchenStartMs(order) {
+    return new Date(order.ordered_at || order.created_at).getTime();
 }
 
-function isPreparingUpdate(payload) {
-    return payload.eventType === 'UPDATE' && payload.new?.status === 'preparing' && payload.old?.status !== 'preparing';
+function minutesInKitchen(order) {
+    return Math.max(0, Math.floor((Date.now() - kitchenStartMs(order)) / 60000));
 }
 
 // ============================================================
@@ -223,6 +263,7 @@ async function initCocina() {
     });
 
     await loadActiveOrders();
+    detectNewKitchenOrders(); // sembrar estados conocidos sin sonar por las comandas ya existentes
     renderCocinaView();
     setupRealtimeSubscription();
 
@@ -282,10 +323,23 @@ async function loadActiveOrders() {
 
         allTodayOrders = Array.from(ordersMap.values()).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
         activeOrders = allTodayOrders.filter(o => o.status !== 'cancelled' && o.status !== 'pending_payment' && o.status !== 'pending_approval');
+        pruneCheckedItems();
     } catch (err) {
         console.error('Error cargando comandas:', err);
         showToast({ message: 'Error cargando comandas de cocina: ' + err.message, type: 'error' });
     }
+}
+
+// Quita del localStorage los tachados de comandas que ya no están en el turno (evita que crezca para siempre)
+function pruneCheckedItems() {
+    if (checkedItemsMap.size === 0 || allTodayOrders.length === 0) return;
+    const ids = new Set(allTodayOrders.map(o => o.id));
+    let changed = false;
+    checkedItemsMap.forEach(key => {
+        const orderId = key.slice(0, key.lastIndexOf('_'));
+        if (!ids.has(orderId)) { checkedItemsMap.delete(key); changed = true; }
+    });
+    if (changed) localStorage.setItem('bg_kds_checked_items', JSON.stringify(Array.from(checkedItemsMap)));
 }
 
 // ============================================================
@@ -300,14 +354,13 @@ function calculateKpiMetrics() {
     // Conteo de pedidos demorados (> 15 minutos en cocina)
     const delayed = activeOrders.filter(o => {
         if (['ordered', 'preparing'].includes(o.status)) {
-            const mins = Math.floor((Date.now() - new Date(o.created_at).getTime()) / 60000);
-            return mins >= 15;
+            return minutesInKitchen(o) >= 15;
         }
         return false;
     });
 
     // Tiempo promedio de despacho hoy (órdenes entregadas o listas con timestamps)
-    const completedOrders = allTodayOrders.filter(o => ['ready', 'delivered'].includes(o.status));
+    const completedOrders = activeOrders.filter(o => ['ready', 'delivered'].includes(o.status));
     let avgPrepMinutes = '--';
     if (completedOrders.length > 0) {
         let totalMinutes = 0;
@@ -315,7 +368,7 @@ function calculateKpiMetrics() {
         completedOrders.forEach(o => {
             const endTs = o.ready_at ? new Date(o.ready_at).getTime() : (o.delivered_at ? new Date(o.delivered_at).getTime() : null);
             if (endTs) {
-                const diff = Math.max(1, Math.floor((endTs - new Date(o.created_at).getTime()) / 60000));
+                const diff = Math.max(1, Math.floor((endTs - kitchenStartMs(o)) / 60000));
                 totalMinutes += diff;
                 counted++;
             }
@@ -325,9 +378,9 @@ function calculateKpiMetrics() {
         }
     }
 
-    // Total de hamburguesas y productos hoy
+    // Total de hamburguesas y productos hoy (sin anulados ni autopedidos aún no cobrados)
     let grandTotalItems = 0;
-    allTodayOrders.forEach(o => {
+    activeOrders.forEach(o => {
         (o.order_items || []).forEach(item => { grandTotalItems += item.quantity || 1; });
     });
 
@@ -354,7 +407,7 @@ function calculateKpiMetrics() {
     const subLateCountEl = document.getElementById('sub-late-count');
 
     const pendingActive = activeOrders.filter(o => ['ordered', 'preparing', 'ready'].includes(o.status));
-    const deliveredToday = allTodayOrders.filter(o => o.status === 'delivered' && !hiddenDeliveredIds.has(o.id));
+    const deliveredToday = activeOrders.filter(o => o.status === 'delivered' && !hiddenDeliveredIds.has(o.id));
 
     if (activeTabCountEl) activeTabCountEl.textContent = pendingActive.length;
     if (historyTabCountEl) historyTabCountEl.textContent = deliveredToday.length;
@@ -435,10 +488,7 @@ function renderCocinaView() {
         } else if (cocinaSubFilter === 'ready') {
             displayList = displayList.filter(o => o.status === 'ready');
         } else if (cocinaSubFilter === 'late') {
-            displayList = displayList.filter(o => {
-                const mins = Math.floor((Date.now() - new Date(o.created_at).getTime()) / 60000);
-                return mins >= 15;
-            });
+            displayList = displayList.filter(o => minutesInKitchen(o) >= 15);
         }
     }
 
@@ -455,8 +505,8 @@ function renderCocinaView() {
 
     // Ordenar (FIFO: más antiguos primero por defecto)
     displayList.sort((a, b) => {
-        const timeA = new Date(a.created_at).getTime();
-        const timeB = new Date(b.created_at).getTime();
+        const timeA = kitchenStartMs(a);
+        const timeB = kitchenStartMs(b);
         return cocinaSortOrder === 'fifo' ? (timeA - timeB) : (timeB - timeA);
     });
 
@@ -477,7 +527,7 @@ function renderCocinaView() {
     }
 
     grid.innerHTML = displayList.map(order => {
-        const minutesElapsed = Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000);
+        const minutesElapsed = minutesInKitchen(order);
         const isWarning = minutesElapsed >= 8 && minutesElapsed < 15;
         const isLate = minutesElapsed >= 15;
         const statusClass = order.status === 'ordered' ? 'ordered' : order.status === 'preparing' ? 'preparing' : order.status === 'ready' ? 'ready' : 'delivered';
@@ -487,7 +537,7 @@ function renderCocinaView() {
         const modalityBadge = detectModalityBadge(order.notes);
 
         // Hora formateada
-        const timeFormatted = new Date(order.created_at).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' });
+        const timeFormatted = new Date(order.ordered_at || order.created_at).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' });
 
         return `
             <div class="kds-card kds-card--${statusClass}" id="card-order-${order.id}">
@@ -644,8 +694,8 @@ function updateUndoButtonUi() {
 async function handleUndoLastAction() {
     if (!lastAction) return;
     try {
-        const { orderId, prevStatus, orderNumber } = lastAction;
-        await orderService.updateStatus(orderId, prevStatus);
+        const { orderId, prevStatus, newStatus, orderNumber } = lastAction;
+        await orderService.updateStatus(orderId, prevStatus, { expectedStatus: newStatus });
         showToast({ message: `Comanda #${orderNumber} devuelta a ${getStatusLabel(prevStatus)}`, type: 'info' });
         lastAction = null;
         updateUndoButtonUi();
@@ -653,6 +703,10 @@ async function handleUndoLastAction() {
         renderCocinaView();
     } catch (err) {
         showToast({ message: 'Error al deshacer comanda: ' + err.message, type: 'error' });
+        lastAction = null;
+        updateUndoButtonUi();
+        await loadActiveOrders();
+        renderCocinaView();
     }
 }
 
@@ -669,7 +723,10 @@ function attachEvents() {
                 acknowledgeOrder(orderId);
             }
 
+            btn.disabled = true;
             try {
+                // expectedStatus: solo avanza si nadie la cambió/anuló desde otra pantalla
+                await orderService.updateStatus(orderId, nextStatus, { expectedStatus: order?.status || null });
                 if (order) {
                     lastAction = {
                         orderId,
@@ -680,13 +737,11 @@ function attachEvents() {
                     };
                     updateUndoButtonUi();
                 }
-
-                await orderService.updateStatus(orderId, nextStatus);
-                await loadActiveOrders();
-                renderCocinaView();
             } catch (err) {
                 showToast({ message: 'Error actualizando comanda: ' + err.message, type: 'error' });
             }
+            await loadActiveOrders();
+            renderCocinaView();
         });
     });
 
@@ -696,15 +751,17 @@ function attachEvents() {
             e.stopPropagation();
             const orderId = btn.dataset.id;
             const prevStatus = btn.dataset.prev;
+            const order = activeOrders.find(o => o.id === orderId);
 
+            btn.disabled = true;
             try {
-                await orderService.updateStatus(orderId, prevStatus);
+                await orderService.updateStatus(orderId, prevStatus, { expectedStatus: order?.status || null });
                 showToast({ message: `Comanda devuelta a ${getStatusLabel(prevStatus)}`, type: 'info' });
-                await loadActiveOrders();
-                renderCocinaView();
             } catch (err) {
                 showToast({ message: 'Error al revertir comanda: ' + err.message, type: 'error' });
             }
+            await loadActiveOrders();
+            renderCocinaView();
         });
     });
 
@@ -757,7 +814,7 @@ function updateTimers() {
         const order = activeOrders.find(o => o.id === orderId) || allTodayOrders.find(o => o.id === orderId);
         if (!order) return;
 
-        const minutesElapsed = Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000);
+        const minutesElapsed = minutesInKitchen(order);
         const isLate = minutesElapsed >= 15;
         const timerEl = card.querySelector('.kds-card__timer');
         if (timerEl) {
@@ -777,7 +834,7 @@ function renderPreparedBreakdown() {
     if (!container) return;
 
     const counts = {};
-    allTodayOrders.forEach(order => {
+    activeOrders.forEach(order => {
         (order.order_items || []).forEach(item => {
             const cleanName = item.product_name
                 .replace(/\s*\[📝\s*[^\]]+\]/, '')
@@ -808,19 +865,13 @@ function renderPreparedBreakdown() {
 // ============================================================
 function setupRealtimeSubscription() {
     let debounceTimer = null;
-    orderService.subscribeToOrders(payload => {
-        // Alerta sonora para nueva comanda
-        if (isOrderedInsert(payload) || isOrderApprovedUpdate(payload)) {
-            startAlertForOrder(payload.new.id);
-        }
-        if (isPreparingUpdate(payload)) {
-            acknowledgeOrder(payload.new.id);
-        }
-
+    orderService.subscribeToOrders(() => {
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(async () => {
             debounceTimer = null;
             await loadActiveOrders();
+            // Alerta sonora solo para comandas que realmente entraron a cocina según la base
+            detectNewKitchenOrders().forEach(startAlertForOrder);
             renderCocinaView();
         }, 300);
     });

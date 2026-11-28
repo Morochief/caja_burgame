@@ -116,6 +116,12 @@ export async function renderCocinaMonitorPage() {
     // Iniciar temporizador cada 15 segundos para refrescar los relojes en pantalla
     if (liveTimerInterval) clearInterval(liveTimerInterval);
     liveTimerInterval = setInterval(() => {
+        // Si se navegó a otra página, el contenedor ya no está en el DOM: detener el reloj
+        if (!container.isConnected) {
+            clearInterval(liveTimerInterval);
+            liveTimerInterval = null;
+            return;
+        }
         updateTickingTimers(container);
     }, 15000);
 
@@ -190,7 +196,7 @@ function renderKpis(container) {
 
     liveOrders.forEach(o => {
         if (!o.created_at) return;
-        const mins = Math.max(0, (now - new Date(o.created_at).getTime()) / 60000);
+        const mins = Math.max(0, (now - new Date(o.ordered_at || o.created_at).getTime()) / 60000);
         liveTotalWaitMin += mins;
         if (mins >= 25) liveCriticalCount++;
         else if (mins >= 15) liveLateCount++;
@@ -305,7 +311,7 @@ function renderLiveView(main, container) {
         filtered = filtered.filter(o => o.status === 'ready');
     } else if (liveSubFilter === 'late') {
         filtered = filtered.filter(o => {
-            const mins = (now - new Date(o.created_at).getTime()) / 60000;
+            const mins = (now - new Date(o.ordered_at || o.created_at).getTime()) / 60000;
             return mins >= 15 && o.status !== 'delivered';
         });
     }
@@ -316,7 +322,7 @@ function renderLiveView(main, container) {
     const countPreparing = liveOrders.filter(o => o.status === 'preparing').length;
     const countReady = liveOrders.filter(o => o.status === 'ready').length;
     const countLate = liveOrders.filter(o => {
-        const mins = (now - new Date(o.created_at).getTime()) / 60000;
+        const mins = (now - new Date(o.ordered_at || o.created_at).getTime()) / 60000;
         return mins >= 15 && o.status !== 'delivered';
     }).length;
 
@@ -375,7 +381,7 @@ function renderEmptyLiveState() {
 
 function renderTicketCard(order) {
     const now = Date.now();
-    const createdAt = new Date(order.created_at);
+    const createdAt = new Date(order.ordered_at || order.created_at);
     const minsElapsed = Math.max(0, Math.floor((now - createdAt.getTime()) / 60000));
 
     const isWarning = minsElapsed >= 15 && minsElapsed < 25;
@@ -454,7 +460,7 @@ function renderTicketCard(order) {
                     <span class="monitor-ticket-modality">${modality}</span>
                 </div>
                 <div class="monitor-ticket-timer">
-                    <span class="monitor-sla-badge ${slaClass}" data-created="${order.created_at}">
+                    <span class="monitor-sla-badge ${slaClass}" data-created="${order.ordered_at || order.created_at}">
                         ${slaLabel}
                     </span>
                     <span class="monitor-ticket-order-time">🕐 ${orderTimeStr}</span>
@@ -502,8 +508,10 @@ function attachTicketActions(main, container) {
             btn.disabled = true;
             btn.innerHTML = '⏳ Guardando...';
 
+            const current = liveOrders.find(o => o.id === orderId);
             try {
-                await orderService.updateStatus(orderId, nextStatus);
+                // expectedStatus: no revive anuladas ni pisa cambios hechos desde otra pantalla
+                await orderService.updateStatus(orderId, nextStatus, { expectedStatus: current?.status || null });
                 showToast({
                     message: nextStatus === 'preparing' ? '🔥 Comanda pasada a Plancha' : (nextStatus === 'ready' ? '✅ Comanda marcada como Lista en Barra' : '🚀 Comanda entregada exitosamente'),
                     type: 'success'
@@ -514,6 +522,7 @@ function attachTicketActions(main, container) {
                 showToast({ message: 'Error al cambiar estado: ' + err.message, type: 'error' });
                 btn.disabled = false;
                 btn.innerHTML = origText;
+                await loadMonitorData(container);
             }
         });
     });

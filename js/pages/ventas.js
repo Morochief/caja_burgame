@@ -1068,12 +1068,34 @@ async function sendOrderToKitchen(container, options = {}) {
             paymentMethod: chosenPaymentMethod
         });
 
+        // A partir de acá la orden YA existe en cocina. Si un paso posterior falla (p. ej. se corta
+        // la red), no se debe dejar el carrito cargado: reintentar crearía un pedido duplicado.
+        let postCreateError = null;
         if (finalTabId) {
-            await tabService.addOrderToTab(finalTabId, order.id);
+            try {
+                await tabService.addOrderToTab(finalTabId, order.id);
+            } catch (e) {
+                postCreateError = `no se pudo vincular a la cuenta (${e.message})`;
+            }
         }
 
+        let paymentOk = true;
         if (fastPayMethod) {
-            await orderService.processPayment(order.id, fastPayMethod);
+            try {
+                await orderService.processPayment(order.id, fastPayMethod, { cashRegisterId: currentRegister.id });
+            } catch (e) {
+                paymentOk = false;
+                postCreateError = `el cobro no se registró (${e.message})`;
+            }
+        }
+
+        if (postCreateError) {
+            showToast({
+                message: `⚠️ Orden #${order.order_number} enviada a Cocina, pero ${postCreateError}. Revisala en Órdenes, no la vuelvas a cargar.`,
+                type: 'warning',
+                duration: 9000
+            });
+        } else if (fastPayMethod) {
             showToast({
                 message: `💰 ¡Orden #${order.order_number} cobrada (${fastPayMethod.toUpperCase()}) y enviada a Cocina!`,
                 type: 'success'
@@ -1137,9 +1159,9 @@ async function sendOrderToKitchen(container, options = {}) {
         closeCartModal();
         updateTicketUI(container);
 
-        if (fastPayMethod) {
+        if (fastPayMethod && paymentOk) {
             openPaymentSuccessModal(order, fastPayMethod);
-        } else if (navigateToOrders) {
+        } else if (navigateToOrders || (fastPayMethod && !paymentOk)) {
             navigate('#/ordenes');
         }
     } catch (err) {
@@ -1193,13 +1215,20 @@ function setupKeyboardShortcuts(container) {
 // Autopedidos entrantes: Notificación y Cobro Rápido en POS
 // ============================================================
 let incomingOrdersChannel = null;
+const announcedSelfOrderIds = new Set();
 
 function setupIncomingOrdersListener(container) {
-    if (incomingOrdersChannel) return;
+    // El router cierra todos los canales al navegar: si el nuestro ya no está activo, volver a suscribir
+    if (incomingOrdersChannel && orderService.isOrderChannelActive(incomingOrdersChannel)) return;
 
     incomingOrdersChannel = orderService.subscribeToOrders((payload) => {
-        if (payload.eventType === 'INSERT' && payload.new?.status === 'pending_payment') {
-            showIncomingSelfOrderBanner(payload.new);
+        const o = payload.new;
+        if (!o || o.status !== 'pending_payment' || o.paid_at) return;
+        // INSERT directo en pending_payment, o INSERT 'ordered' + UPDATE a pending_payment (RPC legacy)
+        if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            if (announcedSelfOrderIds.has(o.id)) return;
+            announcedSelfOrderIds.add(o.id);
+            showIncomingSelfOrderBanner(o);
         }
     });
 }

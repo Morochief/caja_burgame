@@ -1,4 +1,5 @@
 import { supabase } from '../supabase-client.js';
+import { getParaguayShiftIsoRange } from '../utils/date-utils.js';
 
 // Registry de canales para suscripción en tiempo real
 const activeTabChannels = new Set();
@@ -51,9 +52,9 @@ let _customerTabsTableExists = null; // null: no verificado, true: existe, false
  * Obtiene todas las cuentas activas (abiertas o pidiendo la cuenta) del turno/día de hoy.
  */
 export async function getActiveTabs() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayIso = today.toISOString();
+    // Inicio del turno operativo (corte a las 06:00 hora Paraguay), no la medianoche local:
+    // una cuenta abierta a las 22:00 no puede desaparecer a las 00:00 sin cobrarse.
+    const todayIso = getParaguayShiftIsoRange().fromIso;
 
     // Si ya detectamos previamente que customer_tabs no existe en Supabase, ir directo a fallback sin generar 404
     if (_customerTabsTableExists === false) {
@@ -100,11 +101,11 @@ export async function getActiveTabs() {
 
         return (tabs || []).map(tab => {
             const relatedOrders = ordersByTab[tab.id] || [];
-            const calculatedTotal = relatedOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+            const calculatedTotal = relatedOrders.filter(o => !o.paid_at).reduce((sum, o) => sum + (o.total || 0), 0);
             return {
                 ...tab,
                 orders: relatedOrders,
-                total_amount: calculatedTotal || tab.total_amount || 0,
+                total_amount: relatedOrders.length > 0 ? calculatedTotal : (tab.total_amount || 0),
                 order_count: relatedOrders.length
             };
         });
@@ -118,9 +119,9 @@ export async function getActiveTabs() {
  * Fallback de cuentas: solo agrupa pedidos creados HOY que expresamente sean autopedido con cuenta abierta o tengan tab_id
  */
 async function getFallbackActiveTabs() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayIso = today.toISOString();
+    // Inicio del turno operativo (corte a las 06:00 hora Paraguay), no la medianoche local:
+    // una cuenta abierta a las 22:00 no puede desaparecer a las 00:00 sin cobrarse.
+    const todayIso = getParaguayShiftIsoRange().fromIso;
 
     try {
         const { data: orders, error } = await supabase
@@ -209,12 +210,13 @@ export async function getTabById(tabId) {
             .order('created_at', { ascending: true });
 
         const relatedOrders = orders || [];
-        const total = relatedOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+        // Solo lo pendiente: una comanda de la cuenta cobrada por separado no se vuelve a cobrar
+        const total = relatedOrders.filter(o => !o.paid_at).reduce((sum, o) => sum + (o.total || 0), 0);
 
         return {
             ...tab,
             orders: relatedOrders,
-            total_amount: total || tab.total_amount || 0
+            total_amount: relatedOrders.length > 0 ? total : (tab.total_amount || 0)
         };
     } catch (err) {
         console.warn('[tabService] Error obteniendo cuenta:', err.message);
@@ -279,7 +281,8 @@ export async function closeAndPayTab(tabId, paymentMethod, cashRegisterId) {
     const tab = await getTabById(tabId);
     if (!tab) throw new Error('Cuenta no encontrada');
 
-    const ordersToPay = tab.orders || [];
+    // Saltar comandas ya cobradas por separado (no re-asignarlas a otra caja ni pisar su cobro)
+    const ordersToPay = (tab.orders || []).filter(o => !o.paid_at);
 
     // 1. Cobrar cada una de las órdenes asociadas a la cuenta
     for (const order of ordersToPay) {
@@ -294,7 +297,9 @@ export async function closeAndPayTab(tabId, paymentMethod, cashRegisterId) {
             updatePayload.ordered_at = nowIso;
         }
 
-        await supabase.from('orders').update(updatePayload).eq('id', order.id);
+        const { error: payErr } = await supabase.from('orders').update(updatePayload)
+            .eq('id', order.id).is('paid_at', null).neq('status', 'cancelled');
+        if (payErr) throw new Error(`No se pudo cobrar la comanda #${order.order_number}: ${payErr.message}`);
     }
 
     // 2. Marcar la cuenta como cerrada en customer_tabs (si no es fallback sintético)

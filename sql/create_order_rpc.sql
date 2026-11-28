@@ -1,3 +1,5 @@
+-- ⚠️ OBSOLETO: versión histórica (3 parámetros). NO volver a ejecutar:
+-- la versión vigente es sql/fix_order_rpc_v2.sql.
 -- ============================================
 -- MIGRACIÓN: Función RPC para crear orden atómica
 -- Reemplaza los 2 INSERTs secuenciales del frontend

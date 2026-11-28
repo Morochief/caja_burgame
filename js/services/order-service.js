@@ -29,7 +29,35 @@ export async function createOrder({ items, notes, customerName, cashRegisterId, 
         };
     });
 
-    // INTENTO 1: usar la función RPC atómica (1 solo round-trip)
+    const validTabId = tabId && !String(tabId).startsWith('local-') && !String(tabId).startsWith('fallback-') ? tabId : null;
+    const isMissingFunction = (err) => !!err && (err.code === 'PGRST202' || (err.message || '').includes('Could not find the function'));
+
+    // INTENTO 1: RPC atómica v2 (sql/fix_order_rpc_v2.sql). Inserta la orden directamente con su
+    // estado, cuenta y medio de pago, así el evento realtime INSERT ya llega con el estado correcto
+    // (un autopedido 'pending_payment' nunca aparece como 'ordered' en cocina).
+    const { data: rpcV2, error: rpcV2Error } = await supabase.rpc('create_order_with_items', {
+        p_notes: finalNotes,
+        p_cash_register_id: cashRegisterId || null,
+        p_items: rpcItems,
+        p_customer_name: cName,
+        p_status: initialStatus,
+        p_tab_id: validTabId,
+        p_payment_method: paymentMethod || null
+    });
+
+    if (!rpcV2Error && rpcV2) {
+        return {
+            ...rpcV2,
+            status: rpcV2.status || initialStatus,
+            tab_id: validTabId,
+            payment_method: paymentMethod || null
+        };
+    }
+    if (rpcV2Error && !isMissingFunction(rpcV2Error)) {
+        throw new Error(rpcV2Error.message || 'Error al guardar pedido');
+    }
+
+    // INTENTO 2: RPC legacy (4 parámetros, siempre inserta como 'ordered')
     const { data: rpcData, error: rpcError } = await supabase.rpc('create_order_with_items', {
         p_notes: finalNotes,
         p_cash_register_id: cashRegisterId || null,
@@ -41,28 +69,29 @@ export async function createOrder({ items, notes, customerName, cashRegisterId, 
         // Actualizar estado si difiere de 'ordered', vincular tab_id y/o medio de pago seleccionado
         const extraUpdates = {};
         if (initialStatus !== 'ordered') extraUpdates.status = initialStatus;
-        if (tabId && !String(tabId).startsWith('local-') && !String(tabId).startsWith('fallback-')) {
-            extraUpdates.tab_id = tabId;
-        }
-        if (paymentMethod) {
-            extraUpdates.payment_method = paymentMethod;
-        }
+        if (validTabId) extraUpdates.tab_id = validTabId;
+        if (paymentMethod) extraUpdates.payment_method = paymentMethod;
 
         if (Object.keys(extraUpdates).length > 0) {
-            try {
-                await supabase.from('orders').update(extraUpdates).eq('id', rpcData.id);
-            } catch (e) {
-                console.warn('[orderService] No se pudo guardar tab_id, status o payment_method extra:', e.message);
+            const { error: extraErr } = await supabase.from('orders').update(extraUpdates).eq('id', rpcData.id);
+            if (extraErr) {
+                // Si no se pudo dejar el autopedido en 'pending_payment', quedaría en cocina sin cobrar:
+                // es un error real, no se puede silenciar.
+                if (extraUpdates.status) {
+                    throw new Error(`Pedido #${rpcData.order_number} creado pero no se pudo marcar como ${initialStatus}: ${extraErr.message}`);
+                }
+                console.warn('[orderService] No se pudo guardar tab_id o payment_method extra:', extraErr.message);
+            } else {
+                if (extraUpdates.status) rpcData.status = extraUpdates.status;
+                if (extraUpdates.tab_id) rpcData.tab_id = extraUpdates.tab_id;
+                if (extraUpdates.payment_method) rpcData.payment_method = extraUpdates.payment_method;
             }
-            if (extraUpdates.status) rpcData.status = extraUpdates.status;
-            if (extraUpdates.tab_id) rpcData.tab_id = extraUpdates.tab_id;
-            if (extraUpdates.payment_method) rpcData.payment_method = extraUpdates.payment_method;
         }
         return rpcData;
     }
 
     // FALLBACK: si la RPC no existe (no migrada), usar los 2 INSERTs secuenciales
-    if (rpcError && !rpcError.message.includes('Could not find the function')) {
+    if (rpcError && !isMissingFunction(rpcError)) {
         throw new Error(rpcError.message || 'Error al guardar pedido');
     }
 
@@ -75,12 +104,8 @@ export async function createOrder({ items, notes, customerName, cashRegisterId, 
         total: total,
         customer_name: cName
     };
-    if (tabId && !String(tabId).startsWith('local-') && !String(tabId).startsWith('fallback-')) {
-        basePayload.tab_id = tabId;
-    }
-    if (paymentMethod) {
-        basePayload.payment_method = paymentMethod;
-    }
+    if (validTabId) basePayload.tab_id = validTabId;
+    if (paymentMethod) basePayload.payment_method = paymentMethod;
 
     const { data, error } = await supabase
         .from('orders')
@@ -93,67 +118,121 @@ export async function createOrder({ items, notes, customerName, cashRegisterId, 
     }
 
     const order = data;
-
-    const orderItems = items.map(item => {
-        let pName = item.productName;
-        const note = item.customNotes ? item.customNotes.trim() : '';
-        if (note) {
-            pName = `${pName} [📝 ${note}]`;
-        }
-        return {
-            order_id: order.id,
-            product_id: item.productId,
-            product_name: pName,
-            price: item.price,
-            quantity: item.quantity,
-            is_combo: item.isCombo || false
-        };
-    });
+    const orderItems = rpcItems.map(it => ({ ...it, order_id: order.id }));
 
     const { error: itemsError } = await supabase.from('order_items').insert(orderItems);
-    if (itemsError) throw itemsError;
+    if (itemsError) {
+        // Compensación: no dejar una orden vacía visible en cocina/caja
+        await supabase.from('orders').delete().eq('id', order.id).then(() => {}, () => {});
+        throw new Error(itemsError.message || 'Error al guardar los productos del pedido');
+    }
 
     return order;
 }
 
-export async function updateStatus(orderId, newStatus) {
+// Orden lógico del flujo de cocina, para distinguir avances de retrocesos
+const KITCHEN_FLOW = ['ordered', 'preparing', 'ready', 'delivered'];
+
+/**
+ * Cambia el estado de una comanda.
+ * - Nunca "revive" una orden anulada.
+ * - Con expectedStatus, solo cambia si la orden sigue en ese estado (evita pisar lo que hizo otra pantalla).
+ * - Al retroceder (deshacer en cocina) limpia los timestamps posteriores en vez de reescribir los anteriores,
+ *   para no falsear los tiempos de preparación.
+ */
+export async function updateStatus(orderId, newStatus, { expectedStatus = null } = {}) {
     const updateData = { status: newStatus };
-    const timestampField = `${newStatus}_at`;
-    if (['preparing', 'ready', 'delivered', 'paid', 'cancelled'].includes(newStatus)) {
-        updateData[timestampField] = new Date().toISOString();
+    const nowIso = new Date().toISOString();
+
+    const fromIdx = expectedStatus ? KITCHEN_FLOW.indexOf(expectedStatus) : -1;
+    const toIdx = KITCHEN_FLOW.indexOf(newStatus);
+    const isRevert = fromIdx >= 0 && toIdx >= 0 && toIdx < fromIdx;
+
+    if (isRevert) {
+        // Limpiar las marcas de las etapas que se deshacen
+        KITCHEN_FLOW.slice(toIdx + 1, fromIdx + 1).forEach(st => {
+            updateData[`${st}_at`] = null;
+        });
+    } else if (['preparing', 'ready', 'delivered', 'cancelled'].includes(newStatus)) {
+        updateData[`${newStatus}_at`] = nowIso;
     }
-    const { data, error } = await supabase.from('orders').update(updateData).eq('id', orderId).select().single();
+
+    let query = supabase.from('orders').update(updateData).eq('id', orderId);
+    if (newStatus !== 'cancelled') query = query.neq('status', 'cancelled');
+    if (expectedStatus) query = query.eq('status', expectedStatus);
+
+    const { data, error } = await query.select().maybeSingle();
     if (error) throw error;
+    if (!data) {
+        const { data: cur } = await supabase.from('orders').select('status, order_number').eq('id', orderId).maybeSingle();
+        if (cur?.status === 'cancelled') throw new Error(`El pedido #${cur.order_number} fue anulado desde caja`);
+        throw new Error(`El pedido ya cambió de estado en otra pantalla (${cur?.status || 'desconocido'})`);
+    }
     return data;
 }
 
-export async function processPayment(orderId, paymentMethod) {
-    // Si la orden estaba en 'pending_payment' (autopedido que pasó por caja),
-    // al cobrarla pasa a 'ordered' para que recién en ese momento ingrese a cocina y suene la alerta.
-    const { data: cur } = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle();
+/**
+ * Registra el cobro de una orden.
+ * - Atómico: solo cobra si todavía no estaba cobrada (evita doble cobro entre dos cajas / doble clic).
+ * - No permite cobrar una orden anulada.
+ * - Si la orden no tenía caja asignada (autopedido sin caja abierta), la asigna a la caja abierta actual
+ *   para que entre en el arqueo.
+ */
+export async function processPayment(orderId, paymentMethod, { cashRegisterId = null } = {}) {
+    const { data: cur, error: curErr } = await supabase
+        .from('orders')
+        .select('status, paid_at, cash_register_id, order_number')
+        .eq('id', orderId)
+        .maybeSingle();
+    if (curErr) throw curErr;
+    if (!cur) throw new Error('Pedido no encontrado');
+    if (cur.status === 'cancelled') throw new Error(`El pedido #${cur.order_number} está anulado, no se puede cobrar`);
+    if (cur.paid_at) throw new Error(`El pedido #${cur.order_number} ya fue cobrado`);
 
+    const nowIso = new Date().toISOString();
     const updatePayload = {
         payment_method: paymentMethod,
-        paid_at: new Date().toISOString()
+        paid_at: nowIso
     };
 
-    if (cur && (cur.status === 'pending_payment' || cur.status === 'pending_approval')) {
-        updatePayload.status = 'ordered';
-        updatePayload.ordered_at = new Date().toISOString();
+    if (!cur.cash_register_id) {
+        let registerId = cashRegisterId;
+        if (!registerId) {
+            const { data: reg } = await supabase.from('cash_registers').select('id')
+                .eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle();
+            registerId = reg?.id || null;
+        }
+        if (registerId) updatePayload.cash_register_id = registerId;
     }
 
-    const { data, error } = await supabase.from('orders').update(updatePayload).eq('id', orderId).select().single();
+    // Si la orden estaba en 'pending_payment' (autopedido que pasó por caja),
+    // al cobrarla pasa a 'ordered' para que recién en ese momento ingrese a cocina y suene la alerta.
+    if (cur.status === 'pending_payment' || cur.status === 'pending_approval') {
+        updatePayload.status = 'ordered';
+        updatePayload.ordered_at = nowIso;
+    }
+
+    const { data, error } = await supabase.from('orders')
+        .update(updatePayload)
+        .eq('id', orderId)
+        .is('paid_at', null)
+        .neq('status', 'cancelled')
+        .select()
+        .maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error(`El pedido #${cur.order_number} ya fue cobrado o anulado en otra caja`);
     return data;
 }
 
 export async function approveOrder(orderId) {
     // Enviar comanda a cocina sin requerir cobro inmediato
+    // Solo aprueba autopedidos pendientes (no revive anulados ni retrocede comandas ya en cocina)
     const { data, error } = await supabase.from('orders').update({
         status: 'ordered',
         ordered_at: new Date().toISOString()
-    }).eq('id', orderId).select().single();
+    }).eq('id', orderId).in('status', ['pending_payment', 'pending_approval']).select().maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error('El pedido ya fue enviado a cocina, cobrado o anulado en otra pantalla');
     return data;
 }
 
@@ -261,8 +340,12 @@ export async function cancelOrder(orderId, cancelReason = '') {
 // Registry de canales realtime para limpiarlos al cambiar de página
 const activeChannels = new Set();
 
+let channelSeq = 0;
+
 export function subscribeToOrders(callback) {
-    const channel = supabase.channel('custom-all-channel')
+    // Nombre único por suscripción: supabase-js reutiliza canales con el mismo nombre, y un canal
+    // que se está cerrando (al navegar) no acepta nuevos listeners.
+    const channel = supabase.channel(`orders-${Date.now()}-${++channelSeq}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, callback)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, callback)
       .subscribe();
@@ -276,6 +359,10 @@ export function unsubscribeAllOrders() {
         try { supabase.removeChannel(ch); } catch { /* */ }
     });
     activeChannels.clear();
+}
+
+export function isOrderChannelActive(channel) {
+    return !!channel && activeChannels.has(channel);
 }
 
 export async function updatePaymentMethod(orderId, newPaymentMethod) {
@@ -304,6 +391,7 @@ export const orderService = {
     cancelOrder,
     subscribeToOrders,
     unsubscribeAllOrders,
+    isOrderChannelActive,
     getDistinctCustomers
 };
 
