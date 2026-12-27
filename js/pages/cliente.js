@@ -5,7 +5,8 @@ import { tabService } from '../services/tab-service.js';
 import { formatGs } from '../components/currency.js';
 import { showToast } from '../components/toast.js';
 import { renderProductCard } from '../components/product-card.js';
-import { createCart } from '../components/cart.js';
+import { createCart, bindComboDrinks } from '../components/cart.js';
+import { getComboDrinks, findComboWithoutDrink } from '../utils/combo-drinks.js';
 import { supabase } from '../supabase-client.js';
 import { qrAuthService } from '../services/qr-auth-service.js';
 import { getParaguayDayOfWeek } from '../utils/date-utils.js';
@@ -262,7 +263,7 @@ function renderMenuCatalog(appEl) {
                     <span style="font-family: var(--font-title); color: var(--color-primary); font-size: 1.1rem;">${formatGs(cart.total)}</span>
                 </div>
                 <div class="ticket-items" style="max-height: 25vh; overflow-y: auto; margin-bottom: 0.8rem;">
-                    ${cart.renderItems({ showComboToggle: false, noteInputClass: 'input-item-note-cliente', notePlaceholder: '✏️ Aclaración (ej: Sin cebolla, bien cocida...)' })}
+                    ${cart.renderItems({ showComboToggle: false, noteInputClass: 'input-item-note-cliente', notePlaceholder: '✏️ Aclaración (ej: Sin cebolla, bien cocida...)', comboDrinks: getComboDrinks(products, categories) })}
                 </div>
                 <button id="btn-submit-self-order" class="btn btn--primary btn--block" style="padding: 0.9rem; font-weight: 800; font-size: 0.95rem;">
                     ${serviceType === 'eat_in' && payPreference === 'tab' ? '🚀 ENVIAR A COCINA (CARGAR A MI CUENTA)' : '🚀 CONFIRMAR Y ENVIAR PEDIDO'}
@@ -425,6 +426,8 @@ function setupEvents(appEl) {
 
         const nameVal = appEl.querySelector('#cust-name')?.value.trim();
         const tableVal = appEl.querySelector('#cust-table')?.value.trim();
+        const cleanName = (nameVal || '').replace(/^(\[\s*[^\]]+\s*\]\s*)+/gi, '').trim();
+        const modalityTag = serviceType === 'eat_in' ? '[🍽️ SALÓN]' : '[🥡 LLEVAR]';
 
         if (!nameVal) {
             showToast({ message: 'Ingresa tu nombre o apodo antes de enviar', type: 'warning' });
@@ -446,6 +449,16 @@ function setupEvents(appEl) {
 
         if (cart.items.length === 0) {
             showToast({ message: 'Tu pedido está vacío', type: 'warning' });
+            isSubmittingOrder = false;
+            btn.disabled = false;
+            btn.style.opacity = '';
+            btn.innerHTML = originalText;
+            return;
+        }
+
+        const comboSinBebida = findComboWithoutDrink(cart.items, getComboDrinks(products, categories));
+        if (comboSinBebida) {
+            showToast({ message: `🥤 Elegí la bebida del combo ${comboSinBebida.productName}`, type: 'warning' });
             isSubmittingOrder = false;
             btn.disabled = false;
             btn.style.opacity = '';
@@ -637,7 +650,7 @@ function updateCartPanel(appEl) {
 
     const itemsContainer = ticketPanel.querySelector('.ticket-items');
     if (itemsContainer) {
-        itemsContainer.innerHTML = cart.renderItems({ showComboToggle: false, noteInputClass: 'input-item-note-cliente', notePlaceholder: '✏️ Aclaración (ej: Sin cebolla, bien cocida...)' });
+        itemsContainer.innerHTML = cart.renderItems({ showComboToggle: false, noteInputClass: 'input-item-note-cliente', notePlaceholder: '✏️ Aclaración (ej: Sin cebolla, bien cocida...)', comboDrinks: getComboDrinks(products, categories) });
     }
 
     setupCartEvents(appEl);
@@ -647,6 +660,8 @@ function updateCartPanel(appEl) {
 // Eventos del carrito (notas individuales + qty controls)
 // ============================================================
 function setupCartEvents(appEl) {
+    bindComboDrinks(appEl, cart, getComboDrinks(products, categories), () => updateCartPanel(appEl));
+
     appEl.querySelectorAll('.input-item-note-cliente').forEach(input => {
         input.addEventListener('input', (e) => {
             const idx = parseInt(input.dataset.idx, 10);

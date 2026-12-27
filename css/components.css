@@ -829,3 +829,42 @@ input:focus, select:focus, textarea:focus {
 
 
 
+
+/* Bebida incluida en un combo (carrito del POS y del autopedido) */
+.combo-drink {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+}
+
+.combo-drink--pending {
+    padding: 0.5rem;
+    border: 1px dashed var(--color-primary);
+    border-radius: 6px;
+}
+
+.combo-drink__label {
+    width: 100%;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--color-primary);
+}
+
+.combo-drink__opt {
+    min-height: 36px;
+    padding: 0.35rem 0.7rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-main);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.combo-drink__opt--selected {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}

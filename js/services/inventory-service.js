@@ -40,11 +40,26 @@ export async function adjustStock({ productId, quantity, reason = 'ajuste', note
 }
 
 export async function setDirectStock({ productId, currentStock, targetStock, reason = 'conteo_fisico', notes = '' }) {
+    const fullReason = notes ? `[CONTEO REAL] ${reason}: ${notes}` : `[CONTEO REAL] ${reason}`;
+
+    // La base compara el conteo con su stock actual: puede haber entrado una venta con el modal abierto.
+    const { data, error } = await supabase.rpc('set_stock_count', {
+        p_product_id: productId,
+        p_count: Number(targetStock),
+        p_reason: fullReason
+    });
+    if (!error) {
+        productService.invalidateProductCache();
+        return data;
+    }
+    const isMissingFunction = error.code === 'PGRST202' || (error.message || '').includes('Could not find the function');
+    if (!isMissingFunction) throw error;
+
+    // Sin sql/auto_stock_ventas.sql: diferencia contra el stock que mostraba la pantalla
     const diff = Number(targetStock) - Number(currentStock);
     if (diff === 0) {
         return { previous_stock: currentStock, new_stock: targetStock, diff: 0 };
     }
-    const fullReason = notes ? `[CONTEO REAL] ${reason}: ${notes}` : `[CONTEO REAL] ${reason}`;
     const result = await adjustStock({
         productId,
         quantity: diff,
@@ -53,10 +68,11 @@ export async function setDirectStock({ productId, currentStock, targetStock, rea
     return { ...result, diff };
 }
 
-export async function updateInventoryConfig(productId, { min_stock, cost_price }) {
+export async function updateInventoryConfig(productId, { min_stock, cost_price, stock_tracked_since }) {
     const updates = {};
     if (min_stock !== undefined) updates.min_stock = Math.max(0, parseInt(min_stock, 10) || 0);
     if (cost_price !== undefined) updates.cost_price = Math.max(0, parseInt(cost_price, 10) || 0);
+    if (stock_tracked_since !== undefined) updates.stock_tracked_since = stock_tracked_since;
 
     const { data, error } = await supabase
         .from('products')
