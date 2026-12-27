@@ -734,8 +734,8 @@ function openPedidosYaCartModal(container) {
 
                     <div class="cart-modal__col-config">
                         <div class="ticket-notes">
-                            <label for="py-reference">🛵 N° de pedido o nombre en PedidosYa:</label>
-                            <input type="text" id="py-reference" placeholder="Ej: 1234 Juan" value="${pedidosYaReference}" autocomplete="off" maxlength="40">
+                            <label for="py-reference">🛵 Nombre o N° de pedido en PedidosYa (obligatorio):</label>
+                            <input type="text" id="py-reference" placeholder="Ej: Juan 1234" value="${pedidosYaReference}" autocomplete="off" maxlength="40">
                         </div>
 
                         <div class="ticket-notes">
@@ -806,6 +806,12 @@ async function sendPedidosYaOrder(container, sendBtn) {
         return;
     }
     if (!requireComboDrinks(container)) return;
+    if (!pedidosYaReference.trim()) {
+        // Sin este dato cocina no sabe de quién es el pedido
+        showToast({ message: '🛵 Poné el nombre o N° de pedido de PedidosYa', type: 'warning' });
+        document.querySelector('#py-reference')?.focus();
+        return;
+    }
     if (window._isSendingOrder) return;
     window._isSendingOrder = true;
     sendBtn.disabled = true;
