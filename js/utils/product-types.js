@@ -44,13 +44,20 @@ export function getClubPrice(product) {
 }
 
 /**
- * Precio PedidosYa de un producto.
+ * Precio simple de un producto en PedidosYa.
  * Devuelve pedidosya_price si el producto está marcado para PedidosYa
  * y tiene precio cargado; si no, null (no se ofrece en PedidosYa).
  */
 export function getPedidosYaPrice(product) {
     if (!product || !product.pedidosya_enabled) return null;
     const price = parseInt(product.pedidosya_price, 10);
+    return price > 0 ? price : null;
+}
+
+/** Precio combo en PedidosYa, o null si el producto no se vende en combo por PedidosYa. */
+export function getPedidosYaComboPrice(product) {
+    if (!isPedidosYaProduct(product)) return null;
+    const price = parseInt(product.pedidosya_combo_price, 10);
     return price > 0 ? price : null;
 }
 

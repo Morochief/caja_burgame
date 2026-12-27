@@ -172,6 +172,17 @@ export async function saveProduct(productData) {
         // Si todavía no se corrió sql/add_pedidosya.sql, las columnas no existen:
         // se guarda igual el resto del producto y se avisa que PedidosYa no se guardó.
         if (!isMissingPedidosYaColumn(err)) throw err;
+        // Si solo falta la columna del combo, el resto de PedidosYa se guarda igual.
+        if (`${err.message || ''}`.includes('pedidosya_combo_price') && 'pedidosya_combo_price' in productData) {
+            const { pedidosya_combo_price, ...withoutCombo } = productData;
+            result = await saveProduct(withoutCombo);
+            if (pedidosya_combo_price) {
+                const warn = new Error('Falta correr sql/add_pedidosya_combo.sql: el producto se guardó sin el precio combo de PedidosYa.');
+                warn.code = 'PEDIDOSYA_MIGRATION_MISSING';
+                throw warn;
+            }
+            return result;
+        }
         result = productData.id ? await _updateProduct(productData, false) : await _insertProduct(productData, false);
         invalidateProductCache();
         if (productData.pedidosya_enabled) {
@@ -193,10 +204,14 @@ function isMissingPedidosYaColumn(err) {
 // Campos PedidosYa (se omiten si la migración todavía no existe en la DB)
 function pedidosYaFields(productData, include) {
     if (!include) return {};
-    return {
+    const fields = {
         pedidosya_enabled: !!productData.pedidosya_enabled,
         pedidosya_price: productData.pedidosya_price || null
     };
+    if ('pedidosya_combo_price' in productData) {
+        fields.pedidosya_combo_price = productData.pedidosya_combo_price || null;
+    }
+    return fields;
 }
 
 async function _updateProduct(productData, includePedidosYa = true) {

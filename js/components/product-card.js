@@ -4,7 +4,7 @@
 // ============================================================
 
 import { formatGs } from './currency.js';
-import { getProductType, getComboPrice, getClubPrice, getPedidosYaPrice } from '../utils/product-types.js';
+import { getProductType, getComboPrice, getClubPrice, getPedidosYaPrice, getPedidosYaComboPrice } from '../utils/product-types.js';
 import { getParaguayDayOfWeek } from '../utils/date-utils.js';
 
 /**
@@ -46,9 +46,10 @@ export function renderProductCard(product, opts = {}) {
         ? `<div class="product-card__badges">${floatingBadges.join('')}</div>` 
         : '';
 
-    // Vista PedidosYa (POS): un solo botón con el precio PedidosYa, sin badges de local
+    // Vista PedidosYa (POS): precio PedidosYa simple y, si tiene, combo; sin badges de local
     if (opts.pedidosYa) {
         const pyPrice = getPedidosYaPrice(product);
+        const pyComboPrice = getPedidosYaComboPrice(product);
         return `
         <div class="product-card ${compact ? 'product-card--compact' : ''}" data-id="${product.id}" data-pedidosya="1">
             <div class="product-card__image">
@@ -61,10 +62,21 @@ export function renderProductCard(product, opts = {}) {
                     <p class="product-card__ingredients">${(product.ingredients || []).join(', ')}</p>
                 </div>
                 <div class="product-card__actions">
+                    ${pyComboPrice ? `
+                    <div class="product-actions__duo">
+                        <button class="btn btn-action-solo btn-add-pedidosya" data-id="${product.id}">
+                            <span class="btn-action-label">🍔 Solo</span>
+                            <span class="btn-action-price">${formatGs(pyPrice)}</span>
+                        </button>
+                        <button class="btn btn-action-combo btn-add-pedidosya" data-id="${product.id}" data-combo="1">
+                            <span class="btn-action-label">🍟 Combo</span>
+                            <span class="btn-action-price">${formatGs(pyComboPrice)}</span>
+                        </button>
+                    </div>` : `
                     <button class="btn btn-action-single btn-add-pedidosya" data-id="${product.id}" style="border-color: #FA0050;">
                         <span>🛵 Agregar</span>
                         <span class="single-price">${formatGs(pyPrice)}</span>
-                    </button>
+                    </button>`}
                 </div>
             </div>
         </div>

@@ -125,11 +125,12 @@ export function createCart() {
         /**
          * Agrega un producto a su precio PedidosYa (pedido hecho por PedidosYa).
          * El precio Club no aplica a estos items.
+         * Un combo con bebida ya elegida no se junta: el nuevo puede llevar otra.
          */
-        addPedidosYa(product, pedidosYaPrice) {
+        addPedidosYa(product, pedidosYaPrice, isCombo = false) {
             const fullName = `${product.name} (PedidosYa)`;
             const existingIdx = items.findIndex(ci =>
-                ci.productId === product.id && ci.pedidosYa && ci.price === pedidosYaPrice && (ci.customNotes || '') === ''
+                ci.productId === product.id && ci.pedidosYa && ci.isCombo === isCombo && ci.price === pedidosYaPrice && (ci.customNotes || '') === '' && !ci.comboDrink
             );
 
             if (existingIdx >= 0) {
@@ -143,7 +144,7 @@ export function createCart() {
                     clubApplied: false,
                     pedidosYa: true,
                     quantity: 1,
-                    isCombo: false,
+                    isCombo: isCombo,
                     customNotes: ''
                 });
             }
@@ -260,7 +261,7 @@ export function createCart() {
                     const variantText = item.productName.match(/\((.*?)\)/)?.[1] || '';
                     subtitleHtml = `
                         <span style="font-size: 0.75rem; color: var(--color-primary); margin-top: 0.2rem; font-weight: 700; display: block;">
-                            ✨ Presentación: ${variantText}
+                            ${item.isCombo ? '🍟 COMBO (Papas + Bebida) · ' : '✨ Presentación: '}${variantText}
                         </span>
                     `;
                 }
