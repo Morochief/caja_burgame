@@ -340,6 +340,7 @@ input:focus, select:focus, textarea:focus {
     left: 6px;
     right: 6px;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
     gap: 4px;
@@ -388,11 +389,18 @@ input:focus, select:focus, textarea:focus {
     margin-top: auto;
 }
 
+/* Solo y Combo van lado a lado; si un precio no entra, se apilan */
 .product-actions__duo {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex-wrap: wrap;
     gap: 0.35rem;
     width: 100%;
+}
+
+.product-actions__duo > .btn {
+    flex: 1 1 0;
+    min-width: max-content;
+    letter-spacing: 0;
 }
 
 .product-actions__stack {
@@ -491,6 +499,8 @@ input:focus, select:focus, textarea:focus {
     white-space: nowrap;
 }
 
+/* Promo, variantes y botón único: etiqueta y precio en una fila; si no entran,
+   el precio baja y ambos quedan centrados (space-around). */
 /* Promo Action Buttons (Viernes de Bowser / Jueves de Cheat) */
 .btn-action-promo {
     width: 100%;
@@ -498,7 +508,8 @@ input:focus, select:focus, textarea:focus {
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: space-around;
+    flex-wrap: wrap;
     padding: 0.35rem 0.45rem;
     border-radius: 4px;
     cursor: pointer;
@@ -514,9 +525,6 @@ input:focus, select:focus, textarea:focus {
     font-size: 0.65rem;
     font-weight: 800;
     letter-spacing: 0.2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     text-transform: uppercase;
 }
 
@@ -551,9 +559,9 @@ input:focus, select:focus, textarea:focus {
     transform: translateY(-1px);
 }
 
-/* Header badge overlap fix */
+/* Los badges bajan de línea si no entran juntos; nunca superan la imagen */
 .product-badge {
-    max-width: 48%;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -582,8 +590,11 @@ input:focus, select:focus, textarea:focus {
     width: 100%;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 0.4rem 0.6rem;
+    justify-content: space-around;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.4rem;
+    padding: 0.4rem 0.5rem;
+    letter-spacing: 0;
     font-size: 0.72rem;
     font-weight: 700;
     background: #141414;
@@ -638,8 +649,11 @@ input:focus, select:focus, textarea:focus {
     width: 100%;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 0.5rem 0.75rem;
+    justify-content: space-around;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.4rem;
+    padding: 0.5rem;
+    letter-spacing: 0;
     background: #141414;
     border: 1.5px solid rgba(255, 215, 0, 0.35);
     color: var(--text-main);
