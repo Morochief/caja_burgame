@@ -69,8 +69,13 @@ export async function renderMenuPage() {
 
         <!-- Toolbar: Filters + Search + View Switcher -->
         <div class="menu-toolbar">
+            <div class="menu-search-wrap">
+                <span class="menu-search-icon" aria-hidden="true">🔍</span>
+                <input type="text" id="menu-search" class="menu-search-input" placeholder="Buscar por nombre o ingrediente..." aria-label="Buscar productos" autocomplete="off" value="${menuFilter.search}">
+                <button type="button" id="menu-search-clear" class="menu-search-clear" title="Borrar búsqueda" aria-label="Borrar búsqueda">✕</button>
+            </div>
+
             <div class="menu-search-filter">
-                <input type="text" id="menu-search" class="menu-search-input" placeholder="🔍 Buscar por nombre o ingrediente..." value="${menuFilter.search}">
                 <select id="menu-filter-category" class="menu-cat-select">
                     <option value="all">Todas las categorías</option>
                 </select>
@@ -910,6 +915,13 @@ function bindStaticPageEvents(container) {
     });
 
     // Toolbar: Filtros por Categoría, Tipo y Estado
+    container.querySelector('#menu-search-clear')?.addEventListener('click', () => {
+        const input = container.querySelector('#menu-search');
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+        input.focus();
+    });
+
     container.querySelector('#menu-filter-category')?.addEventListener('change', (e) => {
         menuFilter.category = e.target.value;
         menuPage = 1;
