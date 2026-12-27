@@ -349,3 +349,13 @@
     color: var(--color-primary, #FFD700);
     background: rgba(255, 215, 0, 0.08);
 }
+
+.stock-auto-badge {
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    background: rgba(255, 215, 0, 0.1);
+    color: var(--color-primary, #FFD700);
+    border: 1px solid rgba(255, 215, 0, 0.3);
+}

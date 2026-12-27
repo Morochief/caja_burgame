@@ -10,6 +10,7 @@ let stockFilter = 'all'; // 'all' | 'healthy' | 'low' | 'out'
 let categoryFilter = 'all';
 let searchQuery = '';
 let kardexSearchQuery = '';
+let kardexTypeFilter = 'all'; // 'all' | 'sales' | 'manual'
 let sortField = 'name';
 let sortDir = 'asc';
 let page = 1;
@@ -70,13 +71,31 @@ async function loadData() {
     try {
         const [products, movements] = await Promise.all([
             inventoryService.getInventoryProducts(),
-            inventoryService.getMovements(150)
+            inventoryService.getMovements(500)
         ]);
         allProducts = products || [];
         allMovements = movements || [];
     } catch (err) {
         showToast({ message: 'Error cargando datos de inventario: ' + err.message, type: 'error' });
     }
+}
+
+// true si la base ya tiene el descuento automático (sql/auto_stock_ventas.sql)
+function hasAutoStock() {
+    return allProducts.some(p => 'stock_tracked_since' in p);
+}
+
+// Los movimientos automáticos llevan el pedido que los originó
+function getMovementType(m) {
+    const isEntry = m.quantity > 0;
+    if (m.order_id || /^\[(VENTA|DEVOLUCIÓN)\]/.test(m.reason || '')) {
+        return isEntry
+            ? { isSale: true, badge: 'in', icon: '↩️', label: 'Venta anulada' }
+            : { isSale: true, badge: 'out', icon: '🧾', label: 'Venta' };
+    }
+    return isEntry
+        ? { isSale: false, badge: 'in', icon: '🛒', label: 'Entrada / Compra' }
+        : { isSale: false, badge: 'out', icon: '📉', label: 'Salida / Merma' };
 }
 
 // --------------------------------------------------------------------------
@@ -397,6 +416,7 @@ function refreshStockTable(container) {
                     <div style="font-weight: 700; color: #FFF; display: flex; align-items: center; gap: 0.4rem;">
                         ${p.name}
                         ${isPaused ? '<span class="badge badge--gray" style="font-size: 0.65rem;">PAUSADO</span>' : ''}
+                        ${p.stock_tracked_since ? '<span class="stock-auto-badge" title="Se descuenta con cada venta">AUTO</span>' : ''}
                     </div>
                 </td>
                 <td style="color: var(--text-muted); font-size: 0.82rem;">${catName}</td>
@@ -519,6 +539,11 @@ function renderKardexTab(container, mainWrap) {
                 <h3 style="font-family: var(--font-title); font-size: 0.9rem; color: var(--color-primary); margin: 0;">
                     📜 REGISTRO DE AUDITORÍA KARDEX (Últimos Movimientos)
                 </h3>
+                <select id="kardex-type" aria-label="Tipo de movimiento" style="margin-left: auto; width: auto; min-width: 150px; padding: 0.4rem 0.75rem; font-size: 0.82rem;">
+                    <option value="all" ${kardexTypeFilter === 'all' ? 'selected' : ''}>Todos</option>
+                    <option value="sales" ${kardexTypeFilter === 'sales' ? 'selected' : ''}>Ventas</option>
+                    <option value="manual" ${kardexTypeFilter === 'manual' ? 'selected' : ''}>Ajustes manuales</option>
+                </select>
                 <input type="text" id="kardex-search" placeholder="🔍 Filtrar por producto o motivo..." value="${kardexSearchQuery}" style="width: 250px; padding: 0.4rem 0.75rem; font-size: 0.82rem; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: #FFF; border-radius: 6px;">
             </div>
 
@@ -545,6 +570,11 @@ function renderKardexTab(container, mainWrap) {
         refreshKardexTable(container);
     });
 
+    container.querySelector('#kardex-type')?.addEventListener('change', (e) => {
+        kardexTypeFilter = e.target.value;
+        refreshKardexTable(container);
+    });
+
     refreshKardexTable(container);
 }
 
@@ -553,6 +583,9 @@ function refreshKardexTable(container) {
     if (!tbody) return;
 
     let filtered = allMovements;
+    if (kardexTypeFilter !== 'all') {
+        filtered = filtered.filter(m => getMovementType(m).isSale === (kardexTypeFilter === 'sales'));
+    }
     if (kardexSearchQuery.trim()) {
         const q = kardexSearchQuery.toLowerCase();
         filtered = filtered.filter(m => {
@@ -578,6 +611,7 @@ function refreshKardexTable(container) {
         const dateStr = d.toLocaleDateString('es-PY', { day: '2-digit', month: '2-digit' });
         const timeStr = d.toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' });
         const isEntry = m.quantity > 0;
+        const type = getMovementType(m);
 
         return `
             <tr>
@@ -589,9 +623,7 @@ function refreshKardexTable(container) {
                     <strong style="color: #FFF;">${m.product_name}</strong>
                 </td>
                 <td style="text-align: center;">
-                    ${isEntry 
-                        ? '<span class="kardex-badge kardex-badge--in">🛒 Entrada / Compra</span>' 
-                        : '<span class="kardex-badge kardex-badge--out">📉 Salida / Merma</span>'}
+                    <span class="kardex-badge kardex-badge--${type.badge}">${type.icon} ${type.label}</span>
                 </td>
                 <td style="text-align: center;">
                     <span class="${isEntry ? 'kardex-qty-in' : 'kardex-qty-out'}">
@@ -851,6 +883,15 @@ function openConfigProductModal(container, product) {
                         <small style="font-size: 0.72rem; color: var(--text-muted);">Utilizado para calcular la valorización contable del inventario.</small>
                     </div>
 
+                    ${hasAutoStock() ? `
+                    <div class="form-group">
+                        <label for="cfg-auto-stock" style="display: flex; justify-content: flex-start; align-items: center; gap: 0.5rem; cursor: pointer;">
+                            <input type="checkbox" id="cfg-auto-stock" ${product.stock_tracked_since ? 'checked' : ''} style="width: 18px; height: 18px; flex: none; margin: 0;">
+                            Descontar con cada venta
+                        </label>
+                        <small style="font-size: 0.72rem; color: var(--text-muted);">Resta 1 por unidad vendida y la devuelve si se anula el pedido. Cuenta desde que lo activás.</small>
+                    </div>` : ''}
+
                     <div style="display: flex; gap: 0.75rem; margin-top: 1.25rem;">
                         <button type="button" class="btn btn--ghost btn-close-modal" style="flex: 1;">Cancelar</button>
                         <button type="submit" class="btn btn--primary" style="flex: 1;">💾 Guardar</button>
@@ -870,14 +911,19 @@ function openConfigProductModal(container, product) {
         const minStock = parseInt(overlay.querySelector('#cfg-min-stock').value, 10);
         const costPrice = parseInt(overlay.querySelector('#cfg-cost-price').value, 10);
 
+        const config = { min_stock: minStock, cost_price: costPrice };
+        const autoCheckbox = overlay.querySelector('#cfg-auto-stock');
+        if (autoCheckbox && autoCheckbox.checked !== !!product.stock_tracked_since) {
+            // 'now' lo resuelve Postgres: la hora de esta PC puede estar mal
+            config.stock_tracked_since = autoCheckbox.checked ? 'now' : null;
+        }
+
         try {
-            await inventoryService.updateInventoryConfig(product.id, {
-                min_stock: minStock,
-                cost_price: costPrice
-            });
+            const saved = await inventoryService.updateInventoryConfig(product.id, config);
 
             product.min_stock = minStock;
             product.cost_price = costPrice;
+            if ('stock_tracked_since' in config) product.stock_tracked_since = saved.stock_tracked_since;
 
             showToast({ message: '✅ Configuración de inventario guardada', type: 'success' });
             close();
@@ -959,14 +1005,13 @@ async function exportInventoryExcel() {
             const d = new Date(m.created_at);
             const dateStr = d.toLocaleDateString('es-PY');
             const timeStr = d.toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' });
-            const isEntry = m.quantity > 0;
 
             kardexRows.push([
                 idx + 1,
                 dateStr,
                 timeStr,
                 m.product_name,
-                isEntry ? 'Entrada / Compra' : 'Salida / Merma',
+                getMovementType(m).label,
                 m.quantity,
                 m.previous_stock,
                 m.new_stock,
