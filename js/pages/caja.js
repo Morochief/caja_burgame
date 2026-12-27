@@ -5,6 +5,7 @@ import { formatGs } from '../components/currency.js';
 import { showToast } from '../components/toast.js';
 import { exportConsolidatedReportExcel } from '../services/excel-export-service.js';
 import { formatParaguayDate } from '../utils/date-utils.js';
+import { getPedidosYaLabel } from '../utils/sales-channel.js';
 
 // Denominaciones oficiales de moneda en Paraguay (PYG)
 const DENOMINATIONS = [
@@ -141,10 +142,14 @@ async function loadCajaData(container) {
         const debitAmt = summary.payments.debito || 0;
         const creditAmt = summary.payments.credito || 0;
 
+        const pedidosYaAmt = summary.payments.pedidosya || 0;
+
         const cashPct = totalSales > 0 ? Math.round((cashAmt / totalSales) * 100) : 0;
         const transferPct = totalSales > 0 ? Math.round((transferAmt / totalSales) * 100) : 0;
         const debitPct = totalSales > 0 ? Math.round((debitAmt / totalSales) * 100) : 0;
         const creditPct = totalSales > 0 ? Math.round((creditAmt / totalSales) * 100) : 0;
+
+        const pedidosYaPct = totalSales > 0 ? Math.round((pedidosYaAmt / totalSales) * 100) : 0;
 
         contentEl.innerHTML = `
             <!-- Botonera de Acciones Rápidas de Caja -->
@@ -170,12 +175,14 @@ async function loadCajaData(container) {
                     <div class="mix-segment mix-segment--transfer" style="width: ${transferPct}%;" title="Transferencia: ${transferPct}%"></div>
                     <div class="mix-segment mix-segment--debit" style="width: ${debitPct}%;" title="Débito: ${debitPct}%"></div>
                     <div class="mix-segment mix-segment--credit" style="width: ${creditPct}%;" title="Crédito: ${creditPct}%"></div>
+                    <div class="mix-segment mix-segment--pedidosya" style="width: ${pedidosYaPct}%;" title="PedidosYa: ${pedidosYaPct}%"></div>
                 </div>
                 <div class="mix-legend">
                     <div class="mix-legend-item"><span class="mix-legend-dot" style="background:#10B981;"></span> Efectivo: <strong>${cashPct}%</strong> (${formatGs(cashAmt)})</div>
                     <div class="mix-legend-item"><span class="mix-legend-dot" style="background:#06B6D4;"></span> Transferencia: <strong>${transferPct}%</strong> (${formatGs(transferAmt)})</div>
                     <div class="mix-legend-item"><span class="mix-legend-dot" style="background:#F59E0B;"></span> Débito: <strong>${debitPct}%</strong> (${formatGs(debitAmt)})</div>
                     <div class="mix-legend-item"><span class="mix-legend-dot" style="background:#EC4899;"></span> Crédito: <strong>${creditPct}%</strong> (${formatGs(creditAmt)})</div>
+                    <div class="mix-legend-item"><span class="mix-legend-dot" style="background:#FA0050;"></span> PedidosYa (app): <strong>${pedidosYaPct}%</strong> (${formatGs(pedidosYaAmt)})</div>
                 </div>
             </div>
 
@@ -208,6 +215,12 @@ async function loadCajaData(container) {
                         <li><span>📱 Transferencia:</span> <strong>${formatGs(summary.payments.transferencia || 0)}</strong></li>
                         <li><span>💳 Débito:</span> <strong>${formatGs(summary.payments.debito || 0)}</strong></li>
                         <li><span>💳 Crédito:</span> <strong>${formatGs(summary.payments.credito || 0)}</strong></li>
+                        <li><span>🛵 PedidosYa (app, no va al cajón):</span> <strong>${formatGs(pedidosYaAmt)}</strong></li>
+                    </ul>
+                    <h3 style="margin-top: 1.25rem;">🏪 Ventas por Canal</h3>
+                    <ul class="breakdown-list">
+                        <li><span>🍔 Local (${summary.channels.local.count}):</span> <strong>${formatGs(summary.channels.local.total)}</strong></li>
+                        <li><span>🛵 PedidosYa (${summary.channels.pedidosya.count}):</span> <strong>${formatGs(summary.channels.pedidosya.total)}</strong></li>
                     </ul>
                 </div>
 
@@ -451,7 +464,11 @@ function setupCajaEvents(container, register, summary) {
             `- Efectivo: ${formatGs(summary.payments.efectivo || 0)}\n` +
             `- Transferencia: ${formatGs(summary.payments.transferencia || 0)}\n` +
             `- Débito: ${formatGs(summary.payments.debito || 0)}\n` +
-            `- Crédito: ${formatGs(summary.payments.credito || 0)}\n`
+            `- Crédito: ${formatGs(summary.payments.credito || 0)}\n` +
+            `- PedidosYa (app): ${formatGs(summary.payments.pedidosya || 0)}\n\n` +
+            `Ventas por canal:\n` +
+            `- Local (${summary.channels.local.count}): ${formatGs(summary.channels.local.total)}\n` +
+            `- PedidosYa (${summary.channels.pedidosya.count}): ${formatGs(summary.channels.pedidosya.total)}\n`
         );
         window.location.href = `mailto:gero@burgame.com?subject=${subject}&body=${body}`;
     });
@@ -677,6 +694,10 @@ function openThermalReportModal(opts) {
             <div style="display: flex; justify-content: space-between; font-size: 0.76rem; margin-bottom: 0.15rem;">
                 <span>💳 Crédito:</span>
                 <span>${formatGs(summary.payments.credito || 0)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 0.76rem; margin-bottom: 0.15rem;">
+                <span>🛵 PedidosYa (app):</span>
+                <span>${formatGs(summary.payments.pedidosya || 0)}</span>
             </div>
             <div style="display: flex; justify-content: space-between; font-size: 0.82rem; font-weight: 800; margin-top: 0.35rem;">
                 <span>TOTAL VENTAS:</span>
@@ -1092,6 +1113,9 @@ async function exportCajaExcel(register, summary) {
             ['Transferencia', summary.payments.transferencia || 0],
             ['Débito', summary.payments.debito || 0],
             ['Crédito', summary.payments.credito || 0],
+            ['PedidosYa (app)', summary.payments.pedidosya || 0],
+            ['Total canal Local', summary.channels.local.total],
+            ['Total canal PedidosYa', summary.channels.pedidosya.total],
             ['Gastos Totales', summary.totalExpenses],
             ['Efectivo Esperado', summary.expectedCash]
         ];
@@ -1477,11 +1501,11 @@ async function downloadClosedCajaExcel(registerId, dateLabel, btn) {
     try {
         const ExcelJS = await loadExcelJS();
         const details = await cashService.getRegisterFullDetails(registerId);
-        const { register, paidOrders, orders, expenses, totalSales, totalExpenses, payments, expectedCash, counted, difference } = details;
+        const { register, paidOrders, orders, expenses, totalSales, totalExpenses, payments, channels, expectedCash, counted, difference } = details;
 
         const wb = new ExcelJS.Workbook();
         const fmtDate = (d) => new Date(d).toLocaleString('es-PY');
-        const paymentLabels = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito' };
+        const paymentLabels = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito', pedidosya: 'PedidosYa' };
 
         // ---------- HOJA 1: Resumen ----------
         const wsResumen = wb.addWorksheet('Resumen');
@@ -1505,6 +1529,11 @@ async function downloadClosedCajaExcel(registerId, dateLabel, btn) {
             ['📱 Transferencia', payments.transferencia],
             ['💳 Débito', payments.debito],
             ['💳 Crédito', payments.credito],
+            ['🛵 PedidosYa (app)', payments.pedidosya],
+            [''],
+            ['--- VENTAS POR CANAL ---'],
+            ['Local', channels.local.total],
+            ['PedidosYa', channels.pedidosya.total],
             [''],
             ['--- ESTADÍSTICAS ---'],
             ['Total de pedidos (todas)', orders.length],
@@ -1544,7 +1573,7 @@ async function downloadClosedCajaExcel(registerId, dateLabel, btn) {
                 (o.id || '').slice(0, 8),
                 o.order_number || '—',
                 new Date(o.created_at).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' }),
-                o.customer_name || 'Consumidor Final',
+                o.customer_name || getPedidosYaLabel(o) || 'Consumidor Final',
                 'BurgAdmin / Central',
                 `${methodDisplay}: ${orderTotal.toLocaleString('es-PY')}`,
                 'Contado',

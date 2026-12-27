@@ -742,6 +742,12 @@ body[data-kds-zoom="large"] {
     border: 1px solid #00E676;
 }
 
+.kds-badge-modalidad--pedidosya {
+    background: #FA0050;
+    color: #FFF;
+    border: 1px solid #FA0050;
+}
+
 /* Footer de Acciones KDS con Botón Revertir */
 .kds-card-footer-grid {
     display: flex;

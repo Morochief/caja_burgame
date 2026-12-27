@@ -573,3 +573,14 @@
     }
 }
 
+
+/* Pedidos de PedidosYa */
+.order-card.order-card--pedidosya {
+    border-color: #FA0050;
+}
+
+.badge-source.badge-source--pedidosya {
+    background: #FA0050;
+    border-color: #FA0050;
+    color: #FFF;
+}

@@ -149,9 +149,6 @@ export function createCart() {
             }
         },
 
-        /** true si el carrito tiene items vendidos por PedidosYa */
-        get hasPedidosYa() { return items.some(i => i.pedidosYa); },
-
         /** Incrementa cantidad del item idx */
         inc(idx) {
             if (items[idx]) items[idx].quantity++;

@@ -361,6 +361,7 @@
 .mix-segment--transfer { background: #06B6D4; }
 .mix-segment--debit { background: #F59E0B; }
 .mix-segment--credit { background: #EC4899; }
+.mix-segment--pedidosya { background: #FA0050; }
 
 .mix-legend {
     display: flex;

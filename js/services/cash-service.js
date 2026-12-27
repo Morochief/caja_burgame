@@ -1,4 +1,5 @@
 import { supabase } from '../supabase-client.js';
+import { summarizeChannels } from '../utils/sales-channel.js';
 
 export async function openRegister(initialAmount) {
     const { data, error } = await supabase.from('cash_registers').insert([{
@@ -54,7 +55,8 @@ export async function getRegisterSummary(registerId) {
         efectivo: 0,
         transferencia: 0,
         debito: 0,
-        credito: 0
+        credito: 0,
+        pedidosya: 0
     };
 
     orders.forEach(o => {
@@ -70,7 +72,8 @@ export async function getRegisterSummary(registerId) {
         totalSales,
         totalExpenses,
         expectedCash,
-        payments
+        payments,
+        channels: summarizeChannels(orders)
     };
 }
 
@@ -96,7 +99,7 @@ export async function getRegisterFullDetails(registerId) {
     const totalSales = paidOrders.reduce((sum, o) => sum + (o.total || 0), 0);
     const totalExpenses = expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
 
-    const payments = { efectivo: 0, transferencia: 0, debito: 0, credito: 0 };
+    const payments = { efectivo: 0, transferencia: 0, debito: 0, credito: 0, pedidosya: 0 };
     paidOrders.forEach(o => {
         const method = o.payment_method || 'efectivo';
         if (payments[method] !== undefined) {
@@ -116,6 +119,7 @@ export async function getRegisterFullDetails(registerId) {
         totalSales,
         totalExpenses,
         payments,
+        channels: summarizeChannels(paidOrders),
         expectedCash,
         counted,
         difference

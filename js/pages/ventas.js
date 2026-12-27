@@ -14,13 +14,21 @@ import { qrAuthService } from '../services/qr-auth-service.js';
 import { tabService } from '../services/tab-service.js';
 import { supabase } from '../supabase-client.js';
 import { getPedidosYaPrice, isPedidosYaProduct } from '../utils/product-types.js';
+import { PEDIDOSYA_PAYMENT, buildPedidosYaTag } from '../utils/sales-channel.js';
 
-// Pestaña especial del catálogo: productos de PedidosYa a su precio PedidosYa
-const PEDIDOSYA_CAT = '__pedidosya__';
+// Cada canal de venta tiene su propio carrito y sus notas, para que un pedido
+// de PedidosYa nunca se mezcle con uno del local.
+const drafts = {
+    local: { cart: createCart(), notes: '' },
+    pedidosya: { cart: createCart(), notes: '' }
+};
+let saleChannel = 'local'; // 'local' | 'pedidosya'
+let pedidosYaReference = ''; // N° de pedido o nombre que muestra PedidosYa
+let pedidosYaPayment = PEDIDOSYA_PAYMENT; // PEDIDOSYA_PAYMENT | 'efectivo'
 
 let currentCategory = 'all';
 let searchQuery = '';
-const cart = createCart();
+let cart = drafts.local.cart;
 let currentNotes = '';
 let currentCustomerName = '';
 let currentOrderMode = 'salon'; // 'salon', 'llevar', 'delivery'
@@ -70,6 +78,7 @@ export async function renderVentasPage() {
                             📱 QR Clientes
                         </button>
                     </header>
+                    <div class="channel-switch" id="channel-switch">${renderChannelSwitch()}</div>
                     <nav class="categories-bar" id="categories-bar">
                         ${hasCached ? renderCategoriesHtml() : '<div class="page-loading" style="padding: 1rem;"><div class="pixel-spinner"></div></div>'}
                     </nav>
@@ -84,8 +93,8 @@ export async function renderVentasPage() {
                 </div>
             </section>
 
-            <button id="btn-floating-cart" class="fab-cart" aria-label="Ver Pedido">
-                <span class="fab-cart__icon">🛒</span>
+            <button id="btn-floating-cart" class="fab-cart ${saleChannel === 'pedidosya' ? 'fab-cart--pedidosya' : ''}" aria-label="Ver Pedido">
+                <span class="fab-cart__icon" id="fab-icon">${saleChannel === 'pedidosya' ? '🛵' : '🛒'}</span>
                 <span class="fab-cart__badge" id="fab-badge">${cart.count || ''}</span>
                 <span class="fab-cart__total" id="fab-total">${cart.total > 0 ? formatGs(cart.total) : 'Pedido'}</span>
             </button>
@@ -109,19 +118,52 @@ export async function renderVentasPage() {
     return container;
 }
 
+// ============================================================
+// Canal de venta: Local o PedidosYa
+// ============================================================
+function renderChannelSwitch() {
+    const option = (channel, label) => {
+        const count = drafts[channel].cart.count;
+        return `
+            <button type="button" class="channel-switch__btn channel-switch__btn--${channel} ${saleChannel === channel ? 'active' : ''}" data-channel="${channel}">
+                ${label}${count > 0 ? ` <span class="channel-switch__count">${count}</span>` : ''}
+            </button>
+        `;
+    };
+    return option('local', '🍔 Venta Local') + option('pedidosya', '🛵 PedidosYa');
+}
+
+function setSaleChannel(container, channel) {
+    if (channel === saleChannel || !drafts[channel]) return;
+    drafts[saleChannel].notes = currentNotes;
+    saleChannel = channel;
+    cart = drafts[channel].cart;
+    currentNotes = drafts[channel].notes;
+    currentCategory = 'all';
+
+    const catBar = container.querySelector('#categories-bar');
+    if (catBar) {
+        catBar.innerHTML = renderCategoriesHtml();
+        setupCategoryEvents(container);
+    }
+    renderProductsGridToContainer(container);
+    updateTicketUI(container);
+}
+
 function renderCategoriesHtml() {
+    // En PedidosYa solo se muestran las categorías que tienen productos marcados
+    const visible = saleChannel === 'pedidosya'
+        ? categories.filter(cat => products.some(p => p.category_id === cat.id && isPedidosYaProduct(p)))
+        : categories;
     return `
         <button class="category-tab ${currentCategory === 'all' ? 'active' : ''}" data-cat="all">
             ⚡ Todos
         </button>
-        ${categories.map(cat => `
+        ${visible.map(cat => `
             <button class="category-tab ${currentCategory === cat.id ? 'active' : ''}" data-cat="${cat.id}">
                 ${cat.icon || '🍔'} ${cat.name}
             </button>
         `).join('')}
-        <button class="category-tab ${currentCategory === PEDIDOSYA_CAT ? 'active' : ''}" data-cat="${PEDIDOSYA_CAT}" title="Productos y precios de PedidosYa">
-            🛵 PedidosYa
-        </button>
     `;
 }
 
@@ -141,6 +183,14 @@ async function loadVentasData(container, hadCachedInitial = false) {
             products = freshProducts;
             if (changed) {
                 renderProductsGridToContainer(container);
+                if (saleChannel === 'pedidosya') {
+                    // Las categorías visibles dependen de qué productos están en PedidosYa
+                    const catBar = container.querySelector('#categories-bar');
+                    if (catBar) {
+                        catBar.innerHTML = renderCategoriesHtml();
+                        setupCategoryEvents(container);
+                    }
+                }
             }
         }
     }).catch(err => {
@@ -211,11 +261,12 @@ async function loadVentasData(container, hadCachedInitial = false) {
 // ============================================================
 function renderProductsGrid() {
     let filtered = products;
-    const pyView = currentCategory === PEDIDOSYA_CAT;
+    const pyView = saleChannel === 'pedidosya';
 
     if (pyView) {
         filtered = filtered.filter(p => isPedidosYaProduct(p));
-    } else if (currentCategory !== 'all') {
+    }
+    if (currentCategory !== 'all') {
         filtered = filtered.filter(p => p.category_id === currentCategory);
     }
 
@@ -228,7 +279,7 @@ function renderProductsGrid() {
         return `
             <div class="products-empty">
                 <div class="empty-icon">🎮</div>
-                <p>${pyView && !searchQuery.trim() ? 'No hay productos marcados para PedidosYa (marcalos en Menú → Precios)' : 'No se encontraron productos disponibles'}</p>
+                <p>${pyView && currentCategory === 'all' && !searchQuery.trim() ? 'No hay productos marcados para PedidosYa (marcalos en Menú → Precios)' : 'No se encontraron productos disponibles'}</p>
             </div>
         `;
     }
@@ -262,6 +313,12 @@ function setupEvents(container) {
 
     const fabBtn = container.querySelector('#btn-floating-cart');
     fabBtn?.addEventListener('click', () => openCartModal(container));
+
+    // Delegado en el contenedor: los botones se redibujan al cambiar el carrito
+    container.querySelector('#channel-switch')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-channel]');
+        if (btn) setSaleChannel(container, btn.dataset.channel);
+    });
 
     container.querySelector('#btn-pos-quick-qr')?.addEventListener('click', openQuickQrModal);
 
@@ -339,6 +396,11 @@ function openQuickQrModal() {
 // Modal del carrito (3 Zonas: Header, Body Scroll, Footer Sticky)
 // ============================================================
 function openCartModal(container) {
+    if (saleChannel === 'pedidosya') {
+        openPedidosYaCartModal(container);
+        return;
+    }
+
     const existing = document.querySelector('#cart-modal-overlay');
     if (existing) existing.remove();
 
@@ -377,7 +439,7 @@ function openCartModal(container) {
                             </span>
                         </div>
                         <div class="ticket-items" id="ticket-items">
-                            ${cart.renderItems({ showComboToggle: true, noteInputClass: 'input-item-note', editablePrice: true, comboDrinks: getComboDrinks(products, categories) })}
+                            ${renderCartItems()}
                         </div>
                     </div>
 
@@ -621,6 +683,187 @@ function openCartModal(container) {
     });
 
     setupModalQtyControls(overlay, container);
+}
+
+// ============================================================
+// Pedido de PedidosYa: sin mesa, cuenta, precio Club ni medios de pago del local
+// ============================================================
+function openPedidosYaCartModal(container) {
+    document.querySelector('#cart-modal-overlay')?.remove();
+
+    const payOption = (method, label) => `
+        <button type="button" class="btn btn--sm btn-py-pay ${pedidosYaPayment === method ? 'btn--primary' : 'btn--secondary'}" data-method="${method}">
+            ${label}
+        </button>
+    `;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'cart-modal-overlay cart-modal-overlay--sheet';
+    overlay.id = 'cart-modal-overlay';
+    overlay.innerHTML = `
+        <div class="cart-modal cart-modal--pedidosya" id="cart-modal">
+            <div class="modal-drag-pill"></div>
+            <div class="cart-modal__header">
+                <h2>🛵 PEDIDO PEDIDOSYA</h2>
+                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                    <button id="btn-clear-cart-modal" class="btn btn--danger btn--ghost btn--sm" style="padding: 0.3rem 0.6rem; font-size: 0.72rem;" title="Vaciar pedido">
+                        🗑️ Vaciar
+                    </button>
+                    <button id="btn-close-cart-modal" class="cart-modal__close" aria-label="Cerrar">&times;</button>
+                </div>
+            </div>
+
+            <div class="cart-modal__body">
+                <div class="cart-modal__split">
+                    <div class="cart-modal__col-items">
+                        <div class="ticket-items" id="ticket-items">
+                            ${renderCartItems()}
+                        </div>
+                    </div>
+
+                    <div class="cart-modal__col-config">
+                        <div class="ticket-notes">
+                            <label for="py-reference">🛵 N° de pedido o nombre en PedidosYa:</label>
+                            <input type="text" id="py-reference" placeholder="Ej: 1234 Juan" value="${pedidosYaReference}" autocomplete="off" maxlength="40">
+                        </div>
+
+                        <div class="ticket-notes">
+                            <label for="order-notes">📝 Notas para cocina:</label>
+                            <input type="text" id="order-notes" placeholder="Ej: Sin cebolla, bien cocida..." value="${currentNotes}" autocomplete="off">
+                        </div>
+
+                        <div class="ticket-notes">
+                            <label>💳 ¿Cómo se paga?</label>
+                            <div class="py-pay-grid">
+                                ${payOption(PEDIDOSYA_PAYMENT, '🛵 Por la app')}
+                                ${payOption('efectivo', '💵 Efectivo')}
+                            </div>
+                            <p class="py-pay-hint" id="py-pay-hint">${pedidosYaPaymentHint()}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="cart-modal__footer">
+                <div class="cart-modal__total-bar">
+                    <span class="cart-modal__total-label">Total PedidosYa</span>
+                    <span class="cart-modal__total-val" id="ticket-total">${formatGs(cart.total)}</span>
+                </div>
+                <button id="btn-send-pedidosya" class="btn btn--primary btn--block">
+                    🚀 Enviar a Cocina
+                </button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    requestAnimationFrame(() => overlay.classList.add('open'));
+    if (window.lucide) window.lucide.createIcons();
+
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeCartModal(); });
+    overlay.querySelector('#btn-close-cart-modal').addEventListener('click', closeCartModal);
+    overlay.querySelector('#btn-clear-cart-modal').addEventListener('click', () => {
+        if (cart.items.length === 0 || !confirm('¿Vaciar todos los productos del pedido?')) return;
+        cart.clear();
+        updateTicketUI(container);
+    });
+    overlay.querySelector('#py-reference').addEventListener('input', (e) => { pedidosYaReference = e.target.value; });
+    overlay.querySelector('#order-notes').addEventListener('input', (e) => { currentNotes = e.target.value; });
+    overlay.querySelectorAll('.btn-py-pay').forEach(btn => {
+        btn.addEventListener('click', () => {
+            pedidosYaPayment = btn.dataset.method;
+            overlay.querySelectorAll('.btn-py-pay').forEach(b => {
+                b.classList.toggle('btn--primary', b === btn);
+                b.classList.toggle('btn--secondary', b !== btn);
+            });
+            overlay.querySelector('#py-pay-hint').textContent = pedidosYaPaymentHint();
+        });
+    });
+    overlay.querySelector('#btn-send-pedidosya').addEventListener('click', (e) => sendPedidosYaOrder(container, e.currentTarget));
+
+    setupModalQtyControls(overlay, container);
+}
+
+function pedidosYaPaymentHint() {
+    return pedidosYaPayment === PEDIDOSYA_PAYMENT
+        ? 'Queda cobrado como PedidosYa y no suma al efectivo de la caja.'
+        : 'Queda por cobrar en Órdenes. Al cobrarlo suma al efectivo de la caja.';
+}
+
+async function sendPedidosYaOrder(container, sendBtn) {
+    if (cart.items.length === 0) {
+        showToast({ message: 'El carrito está vacío', type: 'error' });
+        return;
+    }
+    if (window._isSendingOrder) return;
+    window._isSendingOrder = true;
+    sendBtn.disabled = true;
+
+    const payment = pedidosYaPayment;
+    try {
+        const register = appState.cashRegister || await cashService.getCurrentRegister();
+        if (!register) {
+            showToast({ message: 'Debes abrir una caja antes de tomar pedidos', type: 'error' });
+            return;
+        }
+
+        // La referencia va en la etiqueta y no como cliente, para no cargar
+        // números de pedido en la base de clientes.
+        const order = await orderService.createOrder({
+            items: cart.items,
+            notes: `${buildPedidosYaTag(pedidosYaReference)} ${currentNotes.trim()}`.trim(),
+            customerName: '',
+            cashRegisterId: register.id,
+            paymentMethod: payment
+        });
+
+        // Desde acá la orden ya existe en cocina: aunque falle el cobro, el carrito se vacía
+        // para que un reintento no la duplique.
+        let paymentError = null;
+        if (payment === PEDIDOSYA_PAYMENT) {
+            try {
+                await orderService.processPayment(order.id, payment, { cashRegisterId: register.id });
+            } catch (e) {
+                paymentError = e.message;
+            }
+        }
+
+        cart.clear();
+        currentNotes = '';
+        pedidosYaReference = '';
+        pedidosYaPayment = PEDIDOSYA_PAYMENT;
+        closeCartModal();
+        // Volver a Local: así el próximo pedido del mostrador no sale con precio PedidosYa
+        setSaleChannel(container, 'local');
+
+        if (paymentError) {
+            showToast({
+                message: `⚠️ Orden #${order.order_number} enviada a Cocina, pero el cobro no se registró (${paymentError}). Revisala en Órdenes, no la vuelvas a cargar.`,
+                type: 'warning',
+                duration: 9000
+            });
+            navigate('#/ordenes');
+        } else {
+            showToast({
+                message: payment === PEDIDOSYA_PAYMENT
+                    ? `🛵 PedidosYa #${order.order_number} enviado a Cocina, pagado por la app`
+                    : `🛵 PedidosYa #${order.order_number} enviado a Cocina. Cobrá el efectivo en Órdenes`,
+                type: 'success'
+            });
+        }
+    } catch (err) {
+        // La base rechaza el medio de pago si todavía no se corrió la migración
+        const missingMigration = /check constraint/i.test(err.message) && /payment_method/i.test(err.message);
+        showToast({
+            message: missingMigration
+                ? 'Falta correr sql/pedidosya_pago.sql en Supabase para registrar pagos por PedidosYa. El pedido no se envió.'
+                : 'Error enviando orden: ' + err.message,
+            type: 'error',
+            duration: 9000
+        });
+    } finally {
+        window._isSendingOrder = false;
+        sendBtn.disabled = false;
+    }
 }
 
 // ============================================================
@@ -996,21 +1239,36 @@ function attachProductClickEvents(container) {
     });
 }
 
-// Agrega un producto a su precio PedidosYa. Un pedido PedidosYa va como Delivery.
 function addPedidosYaToCart(container, product) {
     const pyPrice = getPedidosYaPrice(product);
     if (!pyPrice) return;
     cart.addPedidosYa(product, pyPrice);
-    if (currentOrderMode === 'salon') currentOrderMode = 'delivery';
     updateTicketUI(container);
 }
 
 // ============================================================
 // Actualización parcial del UI del carrito (badge + modal)
 // ============================================================
+function renderCartItems() {
+    return cart.renderItems({
+        showComboToggle: true,
+        noteInputClass: 'input-item-note',
+        editablePrice: true,
+        comboDrinks: getComboDrinks(products, categories)
+    });
+}
+
 function updateTicketUI(container) {
     const totalItems = cart.count;
     const totalGs = formatGs(cart.total);
+
+    const channelSwitch = container.querySelector('#channel-switch');
+    if (channelSwitch) channelSwitch.innerHTML = renderChannelSwitch();
+
+    const isPedidosYa = saleChannel === 'pedidosya';
+    container.querySelector('#btn-floating-cart')?.classList.toggle('fab-cart--pedidosya', isPedidosYa);
+    const fabIcon = container.querySelector('#fab-icon');
+    if (fabIcon) fabIcon.textContent = isPedidosYa ? '🛵' : '🛒';
 
     const badge = container.querySelector('#fab-badge');
     if (badge) badge.textContent = totalItems > 0 ? totalItems : '';
@@ -1020,7 +1278,7 @@ function updateTicketUI(container) {
 
     const modalItems = document.querySelector('#ticket-items');
     if (modalItems) {
-        modalItems.innerHTML = cart.renderItems({ showComboToggle: true, noteInputClass: 'input-item-note', editablePrice: true, comboDrinks: getComboDrinks(products, categories) });
+        modalItems.innerHTML = renderCartItems();
         if (window.lucide) window.lucide.createIcons();
         const modalTotal = document.querySelector('#ticket-total');
         if (modalTotal) modalTotal.textContent = totalGs;
@@ -1082,8 +1340,7 @@ async function sendOrderToKitchen(container, options = {}) {
     const customerName = customerInput ? customerInput.value.trim() : currentCustomerName.trim();
 
     const modeLabels = { salon: '🍽️ SALÓN', llevar: '🥡 LLEVAR', delivery: '🛵 DELIVERY' };
-    // Pedidos con items PedidosYa llevan además la etiqueta [🛵 PEDIDOSYA] para cocina y reportes
-    const modeTag = `[${modeLabels[currentOrderMode] || '🍽️ SALÓN'}]${cart.hasPedidosYa ? ' [🛵 PEDIDOSYA]' : ''}`;
+    const modeTag = `[${modeLabels[currentOrderMode] || '🍽️ SALÓN'}]`;
 
     // 1. La modalidad va en NOTAS para que Cocina (KDS) y tickets la vean claramente.
     // NUNCA en el nombre del cliente para evitar ensuciar la base de datos de clientes CRM.

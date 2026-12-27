@@ -1,6 +1,8 @@
 // js/services/excel-export-service.js
 // Exportador centralizado de Excel con branding oficial Burgame
 
+import { getPedidosYaLabel, summarizeChannels } from '../utils/sales-channel.js';
+
 export async function loadExcelJS() {
     return new Promise((resolve, reject) => {
         if (window.ExcelJS) { resolve(window.ExcelJS); return; }
@@ -259,7 +261,7 @@ export async function exportConsolidatedReportExcel(analyticsData, periodLabel =
     const ExcelJS = await loadExcelJS();
     const wb = new ExcelJS.Workbook();
     const fmtDate = (d) => new Date(d).toLocaleString('es-PY');
-    const paymentLabels = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito' };
+    const paymentLabels = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito', pedidosya: 'PedidosYa' };
 
     const {
         paidOrders = [],
@@ -269,10 +271,12 @@ export async function exportConsolidatedReportExcel(analyticsData, periodLabel =
         totalExpenses = 0,
         netProfit = 0,
         avgTicket = 0,
-        payments = { efectivo: 0, transferencia: 0, debito: 0, credito: 0 },
+        payments = { efectivo: 0, transferencia: 0, debito: 0, credito: 0, pedidosya: 0 },
         topProducts = [],
         registers = []
     } = analyticsData;
+
+    const channels = summarizeChannels(paidOrders);
 
     // Cálculo contable de IVA 10% (Régimen General Paraguay: Total / 11)
     const totalIva = Math.round(totalSales / 11);
@@ -301,6 +305,13 @@ export async function exportConsolidatedReportExcel(analyticsData, periodLabel =
         ['📱 Transferencia (Gs.):', payments.transferencia || 0],
         ['💳 Tarjeta Débito (Gs.):', payments.debito || 0],
         ['💳 Tarjeta Crédito (Gs.):', payments.credito || 0],
+        ['🛵 PedidosYa por la app (Gs.):', payments.pedidosya || 0],
+        [''],
+        ['--- VENTAS POR CANAL ---'],
+        ['Local (Gs.):', channels.local.total],
+        ['Pedidos Local:', channels.local.count],
+        ['PedidosYa (Gs.):', channels.pedidosya.total],
+        ['Pedidos PedidosYa:', channels.pedidosya.count],
         [''],
         ['--- OPERACIONES Y CAJA ---'],
         ['Pedidos Cobrados:', paidOrders.length],
@@ -338,7 +349,7 @@ export async function exportConsolidatedReportExcel(analyticsData, periodLabel =
             (o.id || '').slice(0, 8),
             o.order_number || '—',
             fmtDate(o.created_at),
-            o.customer_name || 'Consumidor Final',
+            o.customer_name || getPedidosYaLabel(o) || 'Consumidor Final',
             'BurgAdmin / Central',
             `${methodDisplay}: ${orderTotal.toLocaleString('es-PY')}`,
             'Contado',

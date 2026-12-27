@@ -8,6 +8,7 @@ import {
     getParaguayIsoRange,
     getParaguayPresetRange
 } from '../utils/date-utils.js';
+import { getPedidosYaLabel, summarizeChannels } from '../utils/sales-channel.js';
 
 let selectedPeriod = 'today'; // 'today' | 'yesterday' | 'week' | 'month' | 'custom'
 let customStartDate = '';
@@ -524,9 +525,9 @@ async function initAnalyticsCharts(analytics) {
 
         // 2. Gráfico Donut de Medios de Pago
         if (paymentsCanvas) {
-            const p = analytics.payments || { efectivo: 0, transferencia: 0, debito: 0, credito: 0 };
-            const labels = ['Efectivo', 'Transferencia', 'Débito', 'Crédito'];
-            const data = [p.efectivo || 0, p.transferencia || 0, p.debito || 0, p.credito || 0];
+            const p = analytics.payments || { efectivo: 0, transferencia: 0, debito: 0, credito: 0, pedidosya: 0 };
+            const labels = ['Efectivo', 'Transferencia', 'Débito', 'Crédito', 'PedidosYa'];
+            const data = [p.efectivo || 0, p.transferencia || 0, p.debito || 0, p.credito || 0, p.pedidosya || 0];
             const hasData = data.some(v => v > 0);
 
             paymentsChartInstance = new ChartClass(paymentsCanvas, {
@@ -537,7 +538,7 @@ async function initAnalyticsCharts(analytics) {
                         {
                             data: hasData ? data : [1],
                             backgroundColor: hasData
-                                ? ['#FFD700', '#00F0FF', '#AB47BC', '#FFA726']
+                                ? ['#FFD700', '#00F0FF', '#AB47BC', '#FFA726', '#FA0050']
                                 : ['rgba(255,255,255,0.1)'],
                             borderColor: '#12141A',
                             borderWidth: 2
@@ -576,7 +577,17 @@ async function initAnalyticsCharts(analytics) {
 // ============================================================
 // Vista 2: Ranking de Productos Más Vendidos y Rentabilidad
 // ============================================================
+function renderChannelRow(label, { count, total }) {
+    return `
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.85rem; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 6px;">
+            <span>${label} <small style="color: var(--text-muted);">${count} pedidos · promedio ${formatGs(count > 0 ? Math.round(total / count) : 0)}</small></span>
+            <strong style="font-size: 1.05rem; font-family: var(--font-mono);">${formatGs(total)}</strong>
+        </div>
+    `;
+}
+
 function renderRankingView(body, kpiHtml, paidOrders, payments) {
+    const channels = summarizeChannels(paidOrders);
     let filteredOrders = paidOrders;
     if (reportFilter.payment !== 'all') {
         filteredOrders = paidOrders.filter(o =>
@@ -682,6 +693,7 @@ function renderRankingView(body, kpiHtml, paidOrders, payments) {
                         <option value="transferencia" ${reportFilter.payment === 'transferencia' ? 'selected' : ''}>📱 Transferencia</option>
                         <option value="debito" ${reportFilter.payment === 'debito' ? 'selected' : ''}>💳 Débito</option>
                         <option value="credito" ${reportFilter.payment === 'credito' ? 'selected' : ''}>💳 Crédito</option>
+                        <option value="pedidosya" ${reportFilter.payment === 'pedidosya' ? 'selected' : ''}>🛵 PedidosYa (app)</option>
                     </select>
                 </div>
 
@@ -702,6 +714,18 @@ function renderRankingView(body, kpiHtml, paidOrders, payments) {
                         <span>💳 Crédito</span>
                         <strong style="color: #FFA726; font-size: 1.05rem; font-family: var(--font-mono);">${formatGs(payments.credito)}</strong>
                     </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.85rem; background: ${reportFilter.payment === 'pedidosya' || reportFilter.payment === 'all' ? 'rgba(250,0,80,0.08)' : 'rgba(255,255,255,0.03)'}; border-radius: 6px; ${reportFilter.payment === 'pedidosya' ? 'border: 1px solid #FA0050;' : 'border: 1px solid var(--border-subtle);'}">
+                        <span>🛵 PedidosYa (app)</span>
+                        <strong style="color: #FF4D7D; font-size: 1.05rem; font-family: var(--font-mono);">${formatGs(payments.pedidosya)}</strong>
+                    </div>
+                </div>
+
+                <h3 style="color: var(--color-primary); font-size: 1.05rem; margin: 1.5rem 0 1rem;">
+                    🏪 Ventas por Canal
+                </h3>
+                <div style="display: flex; flex-direction: column; gap: 0.85rem;">
+                    ${renderChannelRow('🍔 Local', channels.local)}
+                    ${renderChannelRow('🛵 PedidosYa', channels.pedidosya)}
                 </div>
             </div>
         </div>
@@ -718,7 +742,8 @@ function renderAuditView(body, kpiHtml, paidOrders) {
         efectivo: '<span class="badge badge--yellow">💵 EFECTIVO</span>',
         transferencia: '<span class="badge badge--blue">📱 TRANSFERENCIA</span>',
         debito: '<span class="badge badge--purple">💳 DÉBITO</span>',
-        credito: '<span class="badge badge--orange">💳 CRÉDITO</span>'
+        credito: '<span class="badge badge--orange">💳 CRÉDITO</span>',
+        pedidosya: '<span class="badge badge--red">🛵 PEDIDOSYA</span>'
     };
 
     let list = paidOrders;
@@ -770,7 +795,7 @@ function renderAuditView(body, kpiHtml, paidOrders) {
                                     [ID: ${(order.id || '').slice(0, 8)}]
                                 </span>
                                 <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-main); margin-top: 0.2rem;">
-                                    👤 ${order.customer_name || 'Consumidor Final'}
+                                    👤 ${order.customer_name || getPedidosYaLabel(order) || 'Consumidor Final'}
                                 </div>
                             </div>
                             <div style="text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem;">
@@ -1078,7 +1103,7 @@ async function renderKitchenView(body, kpiHtml, kitchenData, container) {
                     Tiempo promedio y porcentaje de pedidos retrasados según servicio.
                 </p>
                 <div style="display: flex; flex-direction: column; gap: 0.6rem;">
-                    ${['salon', 'llevar', 'delivery', 'other'].map(k => {
+                    ${['salon', 'llevar', 'delivery', 'pedidosya', 'other'].map(k => {
                         const m = modalityMap[k] || { count: 0, totalWait: 0, delayed: 0, label: k };
                         const avg = m.count > 0 ? Math.round((m.totalWait / m.count) * 10) / 10 : 0;
                         const pctDel = m.count > 0 ? Math.round((m.delayed / m.count) * 100) : 0;

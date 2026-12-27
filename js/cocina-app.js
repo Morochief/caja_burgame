@@ -3,6 +3,7 @@ import { showToast } from './components/toast.js';
 import { initChat } from './components/chat-ui.js';
 import { exportKitchenTimesExcel } from './services/excel-export-service.js';
 import { calculateKitchenPerformance } from './services/report-service.js';
+import { getPedidosYaLabel, isPedidosYaOrder } from './utils/sales-channel.js';
 
 let activeOrders = [];
 let allTodayOrders = [];
@@ -531,10 +532,10 @@ function renderCocinaView() {
         const isWarning = minutesElapsed >= 8 && minutesElapsed < 15;
         const isLate = minutesElapsed >= 15;
         const statusClass = order.status === 'ordered' ? 'ordered' : order.status === 'preparing' ? 'preparing' : order.status === 'ready' ? 'ready' : 'delivered';
-        const customerDisplay = order.customer_name || extractCustomerFromNotes(order.notes) || 'Mesa / Mostrador';
+        const customerDisplay = order.customer_name || extractCustomerFromNotes(order.notes) || getPedidosYaLabel(order) || 'Mesa / Mostrador';
 
         // Detección de Modalidad (Salón vs Llevar vs Delivery)
-        const modalityBadge = detectModalityBadge(order.notes);
+        const modalityBadge = detectModalityBadge(order);
 
         // Hora formateada
         const timeFormatted = new Date(order.ordered_at || order.created_at).toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit' });
@@ -647,7 +648,11 @@ function renderCocinaView() {
     renderPreparedBreakdown();
 }
 
-function detectModalityBadge(notes) {
+function detectModalityBadge(order) {
+    if (isPedidosYaOrder(order)) {
+        return `<span class="kds-badge-modalidad kds-badge-modalidad--pedidosya">🛵 PEDIDOSYA</span>`;
+    }
+    const notes = order.notes;
     if (!notes) return `<span class="kds-badge-modalidad kds-badge-modalidad--salon">🍽️ SALÓN</span>`;
     const str = notes.toUpperCase();
     if (str.includes('[🥡 LLEVAR]') || str.includes('LLEVAR') || str.includes('TAKEAWAY')) {
@@ -839,6 +844,7 @@ function renderPreparedBreakdown() {
             const cleanName = item.product_name
                 .replace(/\s*\[📝\s*[^\]]+\]/, '')
                 .replace(/\s*\(COMBO\)/i, '')
+                .replace(/\s*\(PedidosYa\)/i, '') // en la plancha es el mismo producto
                 .trim();
             const qty = item.quantity || 1;
             counts[cleanName] = (counts[cleanName] || 0) + qty;

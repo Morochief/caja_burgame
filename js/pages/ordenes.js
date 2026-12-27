@@ -5,6 +5,7 @@ import { appState } from '../app.js';
 import { formatGs } from '../components/currency.js';
 import { showToast } from '../components/toast.js';
 import { navigate } from '../router.js';
+import { getPedidosYaLabel, isPedidosYaOrder } from '../utils/sales-channel.js';
 
 let allTodaysOrders = [];
 let activeTabsList = [];
@@ -18,6 +19,7 @@ let slaInterval = null;
 let filterState = {
     search: '',
     paymentMethod: 'all',
+    channel: 'all',
     sort: 'time-desc'
 };
 
@@ -85,6 +87,13 @@ export async function renderOrdenesPage() {
                     <option value="transferencia">📱 Transferencia</option>
                     <option value="debito">💳 Débito</option>
                     <option value="credito">💳 Crédito</option>
+                    <option value="pedidosya">🛵 PedidosYa (app)</option>
+                </select>
+
+                <select id="ordenes-filter-channel" class="ordenes-select">
+                    <option value="all" ${filterState.channel === 'all' ? 'selected' : ''}>Local y PedidosYa</option>
+                    <option value="local" ${filterState.channel === 'local' ? 'selected' : ''}>🍔 Solo Local</option>
+                    <option value="pedidosya" ${filterState.channel === 'pedidosya' ? 'selected' : ''}>🛵 Solo PedidosYa</option>
                 </select>
             </div>
 
@@ -431,7 +440,12 @@ function getFilteredSortedOrders() {
         list = list.filter(o => o.payment_method === filterState.paymentMethod);
     }
 
-    // 4. Ordenamiento
+    // 4. Filtro por Canal
+    if (filterState.channel !== 'all') {
+        list = list.filter(o => isPedidosYaOrder(o) === (filterState.channel === 'pedidosya'));
+    }
+
+    // 5. Ordenamiento
     list.sort((a, b) => {
         if (filterState.sort === 'time-desc') {
             return new Date(b.created_at) - new Date(a.created_at);
@@ -654,17 +668,18 @@ function calculateTimeSince(isoDate) {
 
 function renderOrderCard(order) {
     const isAutopedido = (order.notes && order.notes.includes('[AUTOPEDIDO]')) || order.status === 'pending_payment';
+    const isPedidosYa = isPedidosYaOrder(order);
     const isPaid = !!order.paid_at;
     const formattedTime = new Date(order.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const sla = calculateSla(order.created_at, order.status);
 
     return `
-        <div class="order-card order-card--${order.status}" data-id="${order.id}">
+        <div class="order-card order-card--${order.status} ${isPedidosYa ? 'order-card--pedidosya' : ''}" data-id="${order.id}">
             <div class="order-card__header">
                 <div>
                     <span class="order-card__number">PEDIDO #${order.order_number}</span>
                     <div class="order-card__customer">
-                        👤 ${order.customer_name || 'Mesa / Mostrador'}
+                        ${isPedidosYa ? '🛵' : '👤'} ${order.customer_name || getPedidosYaLabel(order) || 'Mesa / Mostrador'}
                     </div>
                 </div>
                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.3rem;">
@@ -676,8 +691,8 @@ function renderOrderCard(order) {
             </div>
 
             <div class="order-badges-row">
-                <span class="badge-source">
-                    ${isAutopedido ? '📱 Autopedido QR' : '🖥️ Salón / POS'}
+                <span class="badge-source ${isPedidosYa ? 'badge-source--pedidosya' : ''}">
+                    ${isPedidosYa ? '🛵 PedidosYa' : isAutopedido ? '📱 Autopedido QR' : '🖥️ Salón / POS'}
                 </span>
                 <span class="badge badge--${getStatusBadgeClass(order.status, isPaid)}">
                     ${getStatusLabel(order.status, isPaid)}
@@ -732,6 +747,11 @@ function renderOrderCard(order) {
                         </p>
                     `}
                     <div class="payment-grid">
+                        ${isPedidosYa ? `
+                        <button class="btn btn--payment ${order.payment_method === 'pedidosya' ? 'btn--payment-highlighted' : ''}" data-id="${order.id}" data-method="pedidosya" title="El cliente ya pagó en la app">
+                            🛵 PedidosYa ${order.payment_method === 'pedidosya' ? '★' : ''}
+                        </button>
+                        ` : ''}
                         <button class="btn btn--payment btn--cash ${order.payment_method === 'efectivo' ? 'btn--payment-highlighted' : ''}" data-id="${order.id}" data-method="efectivo" title="Cobrar en Efectivo">
                             💵 Efectivo ${order.payment_method === 'efectivo' ? '★' : ''}
                         </button>
@@ -766,6 +786,7 @@ function renderOrderCard(order) {
                             <option value="transferencia" ${order.payment_method === 'transferencia' ? 'selected' : ''}>📱 Transferencia</option>
                             <option value="debito" ${order.payment_method === 'debito' ? 'selected' : ''}>💳 Débito</option>
                             <option value="credito" ${order.payment_method === 'credito' ? 'selected' : ''}>💳 Crédito</option>
+                            ${isPedidosYa ? `<option value="pedidosya" ${order.payment_method === 'pedidosya' ? 'selected' : ''}>🛵 PedidosYa (app)</option>` : ''}
                         </select>
                     </div>
                 </div>
@@ -846,6 +867,7 @@ function getPaymentMethodIcon(m) {
         case 'efectivo': return '💵';
         case 'transferencia': return '📱';
         case 'debito': case 'credito': return '💳';
+        case 'pedidosya': return '🛵';
         default: return '💰';
     }
 }
@@ -1018,6 +1040,11 @@ function bindStaticEvents(container) {
         updateView(container);
     });
 
+    container.querySelector('#ordenes-filter-channel')?.addEventListener('change', (e) => {
+        filterState.channel = e.target.value;
+        updateView(container);
+    });
+
     // 4. Toolbar: Ordenamiento
     container.querySelector('#ordenes-sort')?.addEventListener('change', (e) => {
         filterState.sort = e.target.value;
@@ -1122,11 +1149,11 @@ function populateAndOpenTicket(container, order) {
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 0.78rem;">
             <span>CLIENTE:</span>
-            <span>${order.customer_name || 'Consumidor Final'}</span>
+            <span>${order.customer_name || getPedidosYaLabel(order) || 'Consumidor Final'}</span>
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 0.78rem;">
             <span>ORIGEN:</span>
-            <span>${order.notes && order.notes.includes('[AUTOPEDIDO]') ? 'AUTOPEDIDO QR' : 'CAJA / SALÓN'}</span>
+            <span>${isPedidosYaOrder(order) ? 'PEDIDOSYA' : order.notes && order.notes.includes('[AUTOPEDIDO]') ? 'AUTOPEDIDO QR' : 'CAJA / SALÓN'}</span>
         </div>
 
         <div class="ticket-divider-dashed"></div>
