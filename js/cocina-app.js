@@ -3,7 +3,7 @@ import { showToast } from './components/toast.js';
 import { initChat } from './components/chat-ui.js';
 import { exportKitchenTimesExcel } from './services/excel-export-service.js';
 import { calculateKitchenPerformance } from './services/report-service.js';
-import { getPedidosYaLabel, isPedidosYaOrder } from './utils/sales-channel.js';
+import { getPedidosYaLabel, isPedidosYaOrder, isWhatsappRiderOrder } from './utils/sales-channel.js';
 
 let activeOrders = [];
 let allTodayOrders = [];
@@ -651,6 +651,9 @@ function renderCocinaView() {
 function detectModalityBadge(order) {
     if (isPedidosYaOrder(order)) {
         return `<span class="kds-badge-modalidad kds-badge-modalidad--pedidosya">🛵 PEDIDOSYA</span>`;
+    }
+    if (isWhatsappRiderOrder(order)) {
+        return `<span class="kds-badge-modalidad kds-badge-modalidad--whatsapp">📲 WHATSAPP + RIDER</span>`;
     }
     const notes = order.notes;
     if (!notes) return `<span class="kds-badge-modalidad kds-badge-modalidad--salon">🍽️ SALÓN</span>`;

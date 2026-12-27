@@ -5,7 +5,7 @@ import { appState } from '../app.js';
 import { formatGs } from '../components/currency.js';
 import { showToast } from '../components/toast.js';
 import { navigate } from '../router.js';
-import { getPedidosYaLabel, isPedidosYaOrder } from '../utils/sales-channel.js';
+import { getPedidosYaLabel, getSalesChannel, isPedidosYaOrder, isWhatsappRiderOrder } from '../utils/sales-channel.js';
 
 let allTodaysOrders = [];
 let activeTabsList = [];
@@ -91,8 +91,9 @@ export async function renderOrdenesPage() {
                 </select>
 
                 <select id="ordenes-filter-channel" class="ordenes-select">
-                    <option value="all" ${filterState.channel === 'all' ? 'selected' : ''}>Local y PedidosYa</option>
+                    <option value="all" ${filterState.channel === 'all' ? 'selected' : ''}>Todos los canales</option>
                     <option value="local" ${filterState.channel === 'local' ? 'selected' : ''}>🍔 Solo Local</option>
+                    <option value="whatsapp" ${filterState.channel === 'whatsapp' ? 'selected' : ''}>📲 Solo WhatsApp + Rider</option>
                     <option value="pedidosya" ${filterState.channel === 'pedidosya' ? 'selected' : ''}>🛵 Solo PedidosYa</option>
                 </select>
             </div>
@@ -442,7 +443,7 @@ function getFilteredSortedOrders() {
 
     // 4. Filtro por Canal
     if (filterState.channel !== 'all') {
-        list = list.filter(o => isPedidosYaOrder(o) === (filterState.channel === 'pedidosya'));
+        list = list.filter(o => getSalesChannel(o) === filterState.channel);
     }
 
     // 5. Ordenamiento
@@ -669,6 +670,7 @@ function calculateTimeSince(isoDate) {
 function renderOrderCard(order) {
     const isAutopedido = (order.notes && order.notes.includes('[AUTOPEDIDO]')) || order.status === 'pending_payment';
     const isPedidosYa = isPedidosYaOrder(order);
+    const isWhatsappRider = isWhatsappRiderOrder(order);
     const isPaid = !!order.paid_at;
     const formattedTime = new Date(order.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const sla = calculateSla(order.created_at, order.status);
@@ -691,8 +693,8 @@ function renderOrderCard(order) {
             </div>
 
             <div class="order-badges-row">
-                <span class="badge-source ${isPedidosYa ? 'badge-source--pedidosya' : ''}">
-                    ${isPedidosYa ? '🛵 PedidosYa' : isAutopedido ? '📱 Autopedido QR' : '🖥️ Salón / POS'}
+                <span class="badge-source ${isPedidosYa ? 'badge-source--pedidosya' : isWhatsappRider ? 'badge-source--whatsapp' : ''}">
+                    ${isPedidosYa ? '🛵 PedidosYa' : isWhatsappRider ? '📲 WhatsApp + Rider' : isAutopedido ? '📱 Autopedido QR' : '🖥️ Salón / POS'}
                 </span>
                 <span class="badge badge--${getStatusBadgeClass(order.status, isPaid)}">
                     ${getStatusLabel(order.status, isPaid)}
@@ -1153,7 +1155,7 @@ function populateAndOpenTicket(container, order) {
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 0.78rem;">
             <span>ORIGEN:</span>
-            <span>${isPedidosYaOrder(order) ? 'PEDIDOSYA' : order.notes && order.notes.includes('[AUTOPEDIDO]') ? 'AUTOPEDIDO QR' : 'CAJA / SALÓN'}</span>
+            <span>${isPedidosYaOrder(order) ? 'PEDIDOSYA' : isWhatsappRiderOrder(order) ? 'WHATSAPP + RIDER' : order.notes && order.notes.includes('[AUTOPEDIDO]') ? 'AUTOPEDIDO QR' : 'CAJA / SALÓN'}</span>
         </div>
 
         <div class="ticket-divider-dashed"></div>

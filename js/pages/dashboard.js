@@ -557,6 +557,10 @@ async function renderLiveShiftPanel(container, currentRegister) {
                         <span class="val" style="color: #00F0FF;">${formatGs(digitalSales)}</span>
                     </div>
                     <div class="live-shift-metric">
+                        <label>📲 WhatsApp + Rider (${summary.channels.whatsapp.count} pedidos)</label>
+                        <span class="val" style="color: #25D366;">${formatGs(summary.channels.whatsapp.total)}</span>
+                    </div>
+                    <div class="live-shift-metric">
                         <label>🛵 PedidosYa (${summary.channels.pedidosya.count} pedidos)</label>
                         <span class="val" style="color: #FF4D7D;">${formatGs(summary.channels.pedidosya.total)}</span>
                     </div>

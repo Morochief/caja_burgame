@@ -725,6 +725,7 @@ function renderRankingView(body, kpiHtml, paidOrders, payments) {
                 </h3>
                 <div style="display: flex; flex-direction: column; gap: 0.85rem;">
                     ${renderChannelRow('🍔 Local', channels.local)}
+                    ${renderChannelRow('📲 WhatsApp + Rider', channels.whatsapp)}
                     ${renderChannelRow('🛵 PedidosYa', channels.pedidosya)}
                 </div>
             </div>
@@ -1103,7 +1104,7 @@ async function renderKitchenView(body, kpiHtml, kitchenData, container) {
                     Tiempo promedio y porcentaje de pedidos retrasados según servicio.
                 </p>
                 <div style="display: flex; flex-direction: column; gap: 0.6rem;">
-                    ${['salon', 'llevar', 'delivery', 'pedidosya', 'other'].map(k => {
+                    ${['salon', 'llevar', 'delivery', 'whatsapp', 'pedidosya', 'other'].map(k => {
                         const m = modalityMap[k] || { count: 0, totalWait: 0, delayed: 0, label: k };
                         const avg = m.count > 0 ? Math.round((m.totalWait / m.count) * 10) / 10 : 0;
                         const pctDel = m.count > 0 ? Math.round((m.delayed / m.count) * 100) : 0;

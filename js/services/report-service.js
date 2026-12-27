@@ -7,7 +7,7 @@ import {
     getParaguayIsoRange,
     addDaysToYmd
 } from '../utils/date-utils.js';
-import { getPedidosYaLabel, isPedidosYaOrder, summarizeChannels } from '../utils/sales-channel.js';
+import { getPedidosYaLabel, isPedidosYaOrder, isWhatsappRiderOrder, summarizeChannels } from '../utils/sales-channel.js';
 
 export async function getCurrentShiftSummary(cashRegisterId) {
     if (!cashRegisterId) {
@@ -285,6 +285,7 @@ export function calculateKitchenPerformance(orders = []) {
         llevar: { count: 0, totalWait: 0, delayed: 0, label: '🥡 Llevar' },
         delivery: { count: 0, totalWait: 0, delayed: 0, label: '🛵 Delivery' },
         pedidosya: { count: 0, totalWait: 0, delayed: 0, label: '🛵 PedidosYa' },
+        whatsapp: { count: 0, totalWait: 0, delayed: 0, label: '📲 WhatsApp + Rider' },
         other: { count: 0, totalWait: 0, delayed: 0, label: '📦 General' }
     };
 
@@ -347,6 +348,7 @@ export function calculateKitchenPerformance(orders = []) {
         const notesUpper = (order.notes || '').toUpperCase();
         let modality = 'other';
         if (isPedidosYaOrder(order)) modality = 'pedidosya';
+        else if (isWhatsappRiderOrder(order)) modality = 'whatsapp';
         else if (notesUpper.includes('SALÓN') || notesUpper.includes('SALON') || notesUpper.includes('MESA')) modality = 'salon';
         else if (notesUpper.includes('LLEVAR') || notesUpper.includes('RETIR')) modality = 'llevar';
         else if (notesUpper.includes('DELIVERY')) modality = 'delivery';
@@ -678,6 +680,10 @@ export function printThermalReport(analytics, periodLabel = '') {
             <div class="row" style="font-size: 11px;">
                 <span>Local (${analytics.channels.local.count}):</span>
                 <span>${fmt(analytics.channels.local.total)}</span>
+            </div>
+            <div class="row" style="font-size: 11px;">
+                <span>WhatsApp + Rider (${analytics.channels.whatsapp.count}):</span>
+                <span>${fmt(analytics.channels.whatsapp.total)}</span>
             </div>
             <div class="row" style="font-size: 11px;">
                 <span>PedidosYa (${analytics.channels.pedidosya.count}):</span>

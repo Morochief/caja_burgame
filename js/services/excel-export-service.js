@@ -310,6 +310,8 @@ export async function exportConsolidatedReportExcel(analyticsData, periodLabel =
         ['--- VENTAS POR CANAL ---'],
         ['Local (Gs.):', channels.local.total],
         ['Pedidos Local:', channels.local.count],
+        ['WhatsApp + Rider (Gs.):', channels.whatsapp.total],
+        ['Pedidos WhatsApp + Rider:', channels.whatsapp.count],
         ['PedidosYa (Gs.):', channels.pedidosya.total],
         ['Pedidos PedidosYa:', channels.pedidosya.count],
         [''],

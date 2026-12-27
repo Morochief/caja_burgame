@@ -742,6 +742,12 @@ body[data-kds-zoom="large"] {
     border: 1px solid #00E676;
 }
 
+.kds-badge-modalidad--whatsapp {
+    background: #25D366;
+    color: #000;
+    border: 1px solid #25D366;
+}
+
 .kds-badge-modalidad--pedidosya {
     background: #FA0050;
     color: #FFF;

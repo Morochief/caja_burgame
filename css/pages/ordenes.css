@@ -584,3 +584,9 @@
     border-color: #FA0050;
     color: #FFF;
 }
+
+.badge-source.badge-source--whatsapp {
+    background: #25D366;
+    border-color: #25D366;
+    color: #000;
+}
