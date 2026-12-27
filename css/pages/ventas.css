@@ -1098,3 +1098,77 @@
 }
 
 
+
+/* ============================================================
+   Canal de venta: Local / PedidosYa
+   ============================================================ */
+.channel-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.channel-switch__btn {
+    padding: 0.6rem 0.75rem;
+    border: 2px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.channel-switch__btn--local.active {
+    border-color: var(--color-primary);
+    background: var(--color-primary-dim);
+    color: var(--color-primary);
+}
+
+.channel-switch__btn--pedidosya.active {
+    border-color: #FA0050;
+    background: #FA0050;
+    color: #FFF;
+}
+
+.channel-switch__count {
+    display: inline-block;
+    min-width: 1.3rem;
+    padding: 0.05rem 0.4rem;
+    margin-left: 0.3rem;
+    border-radius: 999px;
+    background: #FFF;
+    color: #000;
+    font-size: 0.75rem;
+}
+
+.fab-cart.fab-cart--pedidosya {
+    background: #FA0050;
+    border-color: #FA0050;
+    color: #FFF;
+}
+
+.cart-modal--pedidosya {
+    border-top: 4px solid #FA0050;
+}
+
+.cart-modal--pedidosya .ticket-notes label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.py-pay-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+}
+
+.py-pay-hint {
+    margin: 0.45rem 0 0;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}

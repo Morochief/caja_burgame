@@ -557,6 +557,10 @@ async function renderLiveShiftPanel(container, currentRegister) {
                         <span class="val" style="color: #00F0FF;">${formatGs(digitalSales)}</span>
                     </div>
                     <div class="live-shift-metric">
+                        <label>🛵 PedidosYa (${summary.channels.pedidosya.count} pedidos)</label>
+                        <span class="val" style="color: #FF4D7D;">${formatGs(summary.channels.pedidosya.total)}</span>
+                    </div>
+                    <div class="live-shift-metric">
                         <label>Comandas Turno</label>
                         <span class="val">${summary.orderCount || 0} pedidos</span>
                     </div>
@@ -743,17 +747,17 @@ async function renderDashboardCharts(container, analytics) {
             if (chartPayments) chartPayments.destroy();
 
             const p = analytics.payments || {};
-            const values = [p.efectivo || 0, p.transferencia || 0, p.debito || 0, p.credito || 0];
+            const values = [p.efectivo || 0, p.transferencia || 0, p.debito || 0, p.credito || 0, p.pedidosya || 0];
             const hasData = values.some(v => v > 0);
 
             chartPayments = new ChartClass(ctxPayments, {
                 type: 'doughnut',
                 data: {
-                    labels: ['Efectivo', 'Transferencia', 'Débito', 'Crédito'],
+                    labels: ['Efectivo', 'Transferencia', 'Débito', 'Crédito', 'PedidosYa'],
                     datasets: [{
                         data: hasData ? values : [1],
                         backgroundColor: hasData
-                            ? ['#FFD700', '#00E5FF', '#AB47BC', '#FF9100']
+                            ? ['#FFD700', '#00E5FF', '#AB47BC', '#FF9100', '#FA0050']
                             : ['rgba(255,255,255,0.1)'],
                         borderColor: '#111111',
                         borderWidth: 2

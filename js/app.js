@@ -3,6 +3,7 @@ import { cashService } from './services/cash-service.js';
 import { initRouter, navigate, currentRoute } from './router.js';
 import { renderSidebar } from './components/sidebar.js';
 import { showToast } from './components/toast.js';
+import { getPedidosYaLabel } from './utils/sales-channel.js';
 
 export const appState = {
     cashRegister: null,
@@ -85,7 +86,7 @@ async function init() {
                 const oldOrder = payload.old;
 
                 if (updatedOrder && updatedOrder.status === 'ready' && (!oldOrder || oldOrder.status !== 'ready')) {
-                    const cName = updatedOrder.customer_name || (updatedOrder.notes && updatedOrder.notes.match(/\[Cliente:\s*([^\]]+)\]/i)?.[1]) || 'Cliente';
+                    const cName = updatedOrder.customer_name || (updatedOrder.notes && updatedOrder.notes.match(/\[Cliente:\s*([^\]]+)\]/i)?.[1]) || getPedidosYaLabel(updatedOrder) || 'Cliente';
                     
                     // Sonido de alerta para el admin cuando un pedido está listo en barra
                     try {

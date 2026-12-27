@@ -7,6 +7,7 @@ import {
     getParaguayIsoRange,
     addDaysToYmd
 } from '../utils/date-utils.js';
+import { getPedidosYaLabel, isPedidosYaOrder, summarizeChannels } from '../utils/sales-channel.js';
 
 export async function getCurrentShiftSummary(cashRegisterId) {
     if (!cashRegisterId) {
@@ -91,7 +92,7 @@ export async function getDailySalesSummary(days = 30) {
                 date: day,
                 totalSales: 0,
                 orderCount: 0,
-                payments: { efectivo: 0, transferencia: 0, debito: 0, credito: 0 }
+                payments: { efectivo: 0, transferencia: 0, debito: 0, credito: 0, pedidosya: 0 }
             };
         }
         dailyMap[day].totalSales += order.total || 0;
@@ -156,7 +157,7 @@ export async function getAnalyticsByRange(fromIso, toIso) {
     const avgTicket = orderCount > 0 ? Math.round(totalSales / orderCount) : 0;
 
     // Métodos de pago
-    const payments = { efectivo: 0, transferencia: 0, debito: 0, credito: 0 };
+    const payments = { efectivo: 0, transferencia: 0, debito: 0, credito: 0, pedidosya: 0 };
     paidOrders.forEach(o => {
         const m = (o.payment_method || 'efectivo').toLowerCase();
         if (payments[m] !== undefined) payments[m] += (o.total || 0);
@@ -251,6 +252,7 @@ export async function getAnalyticsByRange(fromIso, toIso) {
         orderCount,
         avgTicket,
         payments,
+        channels: summarizeChannels(paidOrders),
         timeline,
         hourlyDistribution,
         hourlySales,
@@ -282,6 +284,7 @@ export function calculateKitchenPerformance(orders = []) {
         salon: { count: 0, totalWait: 0, delayed: 0, label: '🍽️ Salón' },
         llevar: { count: 0, totalWait: 0, delayed: 0, label: '🥡 Llevar' },
         delivery: { count: 0, totalWait: 0, delayed: 0, label: '🛵 Delivery' },
+        pedidosya: { count: 0, totalWait: 0, delayed: 0, label: '🛵 PedidosYa' },
         other: { count: 0, totalWait: 0, delayed: 0, label: '📦 General' }
     };
 
@@ -343,7 +346,8 @@ export function calculateKitchenPerformance(orders = []) {
         // Detectar modalidad desde notas
         const notesUpper = (order.notes || '').toUpperCase();
         let modality = 'other';
-        if (notesUpper.includes('SALÓN') || notesUpper.includes('SALON') || notesUpper.includes('MESA')) modality = 'salon';
+        if (isPedidosYaOrder(order)) modality = 'pedidosya';
+        else if (notesUpper.includes('SALÓN') || notesUpper.includes('SALON') || notesUpper.includes('MESA')) modality = 'salon';
         else if (notesUpper.includes('LLEVAR') || notesUpper.includes('RETIR')) modality = 'llevar';
         else if (notesUpper.includes('DELIVERY')) modality = 'delivery';
 
@@ -432,7 +436,7 @@ export function calculateKitchenPerformance(orders = []) {
         orderTimes.push({
             id: order.id,
             order_number: order.order_number,
-            customer_name: order.customer_name || 'Mostrador / Mesa',
+            customer_name: order.customer_name || getPedidosYaLabel(order) || 'Mostrador / Mesa',
             status: order.status,
             notes: order.notes || '',
             modality,
@@ -662,6 +666,22 @@ export function printThermalReport(analytics, periodLabel = '') {
             <div class="row" style="font-size: 11px;">
                 <span>💳 Crédito:</span>
                 <span>${fmt(analytics.payments.credito)}</span>
+            </div>
+            <div class="row" style="font-size: 11px;">
+                <span>🛵 PedidosYa (app):</span>
+                <span>${fmt(analytics.payments.pedidosya)}</span>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="bold" style="font-size: 11px; margin-bottom: 3px;">VENTAS POR CANAL:</div>
+            <div class="row" style="font-size: 11px;">
+                <span>Local (${analytics.channels.local.count}):</span>
+                <span>${fmt(analytics.channels.local.total)}</span>
+            </div>
+            <div class="row" style="font-size: 11px;">
+                <span>PedidosYa (${analytics.channels.pedidosya.count}):</span>
+                <span>${fmt(analytics.channels.pedidosya.total)}</span>
             </div>
 
             <div class="divider"></div>

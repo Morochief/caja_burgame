@@ -9,6 +9,7 @@ import {
     formatParaguayDate,
     formatParaguayTime
 } from '../utils/date-utils.js';
+import { getPedidosYaLabel, isPedidosYaOrder } from '../utils/sales-channel.js';
 
 // ============================================================
 // Estado Local del Monitor de Cocina
@@ -402,7 +403,7 @@ function renderTicketCard(order) {
     }
 
     const customerDisplay = cleanCustomerName(order);
-    const modality = extractModality(order.notes);
+    const modality = isPedidosYaOrder(order) ? '🛵 PedidosYa' : extractModality(order.notes);
     const orderTimeStr = formatParaguayTime(createdAt);
     const orderNumber = order.id ? String(order.id).slice(-4).toUpperCase() : '---';
 
@@ -1073,7 +1074,7 @@ function cleanCustomerName(order) {
         const match = order.notes.match(/\[Cliente:\s*([^\]]+)\]/i);
         if (match) return match[1].trim();
     }
-    return 'Mesa / Mostrador';
+    return getPedidosYaLabel(order) || 'Mesa / Mostrador';
 }
 
 function extractModality(notes) {
