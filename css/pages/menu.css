@@ -91,31 +91,68 @@
 
 .menu-search-filter {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
     flex: 1;
     min-width: 260px;
 }
 
-.menu-search-input {
-    flex: 1;
-    max-width: 320px;
-    background: var(--bg-card, #1A1D29);
-    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
-    color: #FFF;
-    padding: 0.55rem 0.9rem;
-    border-radius: var(--radius-sm, 8px);
-    font-size: 0.88rem;
-    outline: none;
-    transition: border-color 0.2s;
+/* Buscador: ocupa toda la primera fila de la barra */
+.menu-search-wrap {
+    position: relative;
+    flex: 1 1 100%;
+    min-width: 0;
 }
 
-.menu-search-input:focus {
+.menu-search-icon {
+    position: absolute;
+    left: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+/* El prefijo del contenedor le gana a input[type="text"] de components.css */
+.menu-search-wrap .menu-search-input {
+    width: 100%;
+    min-height: 48px;
+    background: var(--bg-card, #1A1D29);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #FFF;
+    padding: 0.7rem 3.2rem 0.7rem 2.9rem;
+    border-radius: var(--radius-sm, 8px);
+    font-size: 1rem;
+}
+
+.menu-search-clear {
+    position: absolute;
+    right: 0.3rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 40px;
+    height: 40px;
+    color: var(--text-muted, #8B949E);
+    cursor: pointer;
+}
+
+.menu-search-clear:hover {
+    color: #FFF;
+}
+
+.menu-search-input:placeholder-shown + .menu-search-clear {
+    display: none;
+}
+
+.menu-search-wrap .menu-search-input:focus {
     border-color: var(--color-primary, #FFD700);
     box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.2);
 }
 
 .menu-cat-select {
+    flex: 1 1 150px;
+    width: auto;
+    min-width: 0;
     background: var(--bg-card, #1A1D29);
     border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
     color: #FFF;
@@ -153,6 +190,7 @@
     border-radius: 6px;
     font-size: 0.82rem;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -887,13 +925,12 @@ input:checked + .switch-slider:before {
     }
     .menu-toolbar {
         flex-direction: column;
+        flex-wrap: nowrap;
         align-items: stretch;
     }
+    .menu-search-wrap,
     .menu-search-filter {
-        flex-direction: column;
-    }
-    .menu-search-input {
-        max-width: 100%;
+        flex: none;
     }
     .menu-actions-group {
         justify-content: space-between;
