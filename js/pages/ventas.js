@@ -13,7 +13,7 @@ import { initChat } from '../components/chat-ui.js';
 import { qrAuthService } from '../services/qr-auth-service.js';
 import { tabService } from '../services/tab-service.js';
 import { supabase } from '../supabase-client.js';
-import { getPedidosYaPrice, isPedidosYaProduct } from '../utils/product-types.js';
+import { getPedidosYaPrice, getPedidosYaComboPrice, isPedidosYaProduct } from '../utils/product-types.js';
 import { PEDIDOSYA_PAYMENT, WHATSAPP_RIDER_LABEL, buildPedidosYaTag } from '../utils/sales-channel.js';
 
 // Cada canal de venta tiene su propio carrito y sus notas, para que un pedido
@@ -805,6 +805,7 @@ async function sendPedidosYaOrder(container, sendBtn) {
         showToast({ message: 'El carrito está vacío', type: 'error' });
         return;
     }
+    if (!requireComboDrinks(container)) return;
     if (window._isSendingOrder) return;
     window._isSendingOrder = true;
     sendBtn.disabled = true;
@@ -1232,7 +1233,7 @@ function attachProductClickEvents(container) {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const product = products.find(p => p.id === btn.dataset.id);
-            if (product) addPedidosYaToCart(container, product);
+            if (product) addPedidosYaToCart(container, product, !!btn.dataset.combo);
         });
     });
 
@@ -1250,10 +1251,10 @@ function attachProductClickEvents(container) {
     });
 }
 
-function addPedidosYaToCart(container, product) {
-    const pyPrice = getPedidosYaPrice(product);
+function addPedidosYaToCart(container, product, isCombo = false) {
+    const pyPrice = isCombo ? getPedidosYaComboPrice(product) : getPedidosYaPrice(product);
     if (!pyPrice) return;
-    cart.addPedidosYa(product, pyPrice);
+    cart.addPedidosYa(product, pyPrice, isCombo);
     updateTicketUI(container);
 }
 
