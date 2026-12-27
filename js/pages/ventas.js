@@ -6,7 +6,8 @@ import { appState } from '../app.js';
 import { formatGs } from '../components/currency.js';
 import { showToast } from '../components/toast.js';
 import { renderProductCard } from '../components/product-card.js';
-import { createCart } from '../components/cart.js';
+import { createCart, bindComboDrinks } from '../components/cart.js';
+import { getComboDrinks, findComboWithoutDrink } from '../utils/combo-drinks.js';
 import { navigate } from '../router.js';
 import { initChat } from '../components/chat-ui.js';
 import { qrAuthService } from '../services/qr-auth-service.js';
@@ -376,7 +377,7 @@ function openCartModal(container) {
                             </span>
                         </div>
                         <div class="ticket-items" id="ticket-items">
-                            ${cart.renderItems({ showComboToggle: true, noteInputClass: 'input-item-note', editablePrice: true })}
+                            ${cart.renderItems({ showComboToggle: true, noteInputClass: 'input-item-note', editablePrice: true, comboDrinks: getComboDrinks(products, categories) })}
                         </div>
                     </div>
 
@@ -631,6 +632,8 @@ function openFastPayModal(container) {
         return;
     }
 
+    if (!requireComboDrinks(container)) return;
+
     const existing = document.querySelector('#fast-pay-modal-overlay');
     if (existing) existing.remove();
 
@@ -850,7 +853,18 @@ function closeCartModal() {
     setTimeout(() => overlay.remove(), 280);
 }
 
+// Sin la bebida elegida el inventario no sabe qué descontar: avisa y deja el pedido abierto.
+function requireComboDrinks(container) {
+    const pending = findComboWithoutDrink(cart.items, getComboDrinks(products, categories));
+    if (!pending) return true;
+    showToast({ message: `🥤 Elegí la bebida del combo ${pending.productName}`, type: 'warning' });
+    if (!document.querySelector('#cart-modal-overlay')) openCartModal(container);
+    return false;
+}
+
 function setupModalQtyControls(overlay, container) {
+    bindComboDrinks(overlay, cart, getComboDrinks(products, categories), () => updateTicketUI(container));
+
     overlay.querySelectorAll('.btn-toggle-combo').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -859,6 +873,7 @@ function setupModalQtyControls(overlay, container) {
             if (!item) return;
             const product = products.find(p => p.id === item.productId);
             item.isCombo = !item.isCombo;
+            item.comboDrink = null;
             if (product) {
                 // Respetar el modo club: si está activo y el producto participa, usar club_price
                 const base = item.isCombo ? (product.combo_price || (product.price + 10000)) : product.price;
@@ -1005,7 +1020,7 @@ function updateTicketUI(container) {
 
     const modalItems = document.querySelector('#ticket-items');
     if (modalItems) {
-        modalItems.innerHTML = cart.renderItems({ showComboToggle: true, noteInputClass: 'input-item-note', editablePrice: true });
+        modalItems.innerHTML = cart.renderItems({ showComboToggle: true, noteInputClass: 'input-item-note', editablePrice: true, comboDrinks: getComboDrinks(products, categories) });
         if (window.lucide) window.lucide.createIcons();
         const modalTotal = document.querySelector('#ticket-total');
         if (modalTotal) modalTotal.textContent = totalGs;
@@ -1028,6 +1043,8 @@ async function sendOrderToKitchen(container, options = {}) {
         showToast({ message: 'El carrito está vacío', type: 'error' });
         return;
     }
+
+    if (!requireComboDrinks(container)) return;
 
     // GUARD: prevenir doble-envío
     if (window._isSendingOrder) return;

@@ -5,6 +5,7 @@
 // ============================================================
 
 import { formatGs } from './currency.js';
+import { OTHER_DRINK } from '../utils/combo-drinks.js';
 
 /**
  * Crea una nueva instancia de carrito (state aislado por página).
@@ -69,12 +70,13 @@ export function createCart() {
         /**
          * Agrega un producto al carrito (individual o combo).
          * Si ya existe (mismo producto + combo + sin notas + mismo precio), suma cantidad.
+         * Un combo con bebida ya elegida no se junta: el nuevo puede llevar otra.
          */
         addProduct(product, isCombo) {
             const basePrice = isCombo ? (product.combo_price || (product.price + 10000)) : product.price;
             const price = this.resolvePrice(product, basePrice);
             const existingIdx = items.findIndex(ci =>
-                ci.productId === product.id && ci.isCombo === isCombo && ci.price === price && (ci.customNotes || '') === ''
+                ci.productId === product.id && ci.isCombo === isCombo && ci.price === price && (ci.customNotes || '') === '' && !ci.comboDrink
             );
 
             if (existingIdx >= 0) {
@@ -172,6 +174,11 @@ export function createCart() {
             if (items[idx]) items[idx].customNotes = note;
         },
 
+        /** Bebida del combo: { id, name }, OTHER_DRINK, o null para volver a elegir */
+        setComboDrink(idx, drink) {
+            if (items[idx]) items[idx].comboDrink = drink;
+        },
+
         /**
          * Setea manualmente el precio de un item (precio de venta especial).
          * Marca el item como manualPrice para que el toggle Club no lo pise.
@@ -223,6 +230,7 @@ export function createCart() {
          * @param {string} [opts.noteInputClass] - clase del input de nota ('input-item-note' | 'input-item-note-cliente')
          * @param {boolean} [opts.showComboToggle] - mostrar botón toggle combo (POS) o no (cliente)
          * @param {string} [opts.notePlaceholder] - placeholder del input de nota
+         * @param {Array} [opts.comboDrinks] - bebidas para elegir en los combos
          */
         renderItems(opts = {}) {
             if (items.length === 0) {
@@ -237,6 +245,7 @@ export function createCart() {
             const noteClass = opts.noteInputClass || 'input-item-note';
             const showToggle = opts.showComboToggle !== false;
             const placeholder = opts.notePlaceholder || '✏️ Aclaración (ej: Sin cebolla...)';
+            const comboDrinks = opts.comboDrinks || [];
             const editablePrice = !!opts.editablePrice; // POS puede ajustar precio por línea
 
             return items.map((item, idx) => {
@@ -280,6 +289,7 @@ export function createCart() {
                             </div>
                             <div class="cart-item__subtotal">${formatGs(item.price * item.quantity)}</div>
                         </div>
+                        ${item.isCombo && comboDrinks.length > 0 ? renderDrinkPicker(item, idx, comboDrinks) : ''}
                         ${priceControl}
                         <div style="margin-top: 0.4rem;">
                             <input type="text" class="${noteClass}" data-idx="${idx}" placeholder="${placeholder}" value="${item.customNotes || ''}" style="width: 100%; font-size: 0.78rem; padding: 0.35rem 0.6rem; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--color-primary);">
@@ -295,6 +305,45 @@ export function createCart() {
             }).join('');
         }
     };
+}
+
+// Sin elegir: todas las bebidas a un toque. Elegida: solo esa, y tocarla permite cambiarla.
+function renderDrinkPicker(item, idx, drinks) {
+    if (item.comboDrink) {
+        return `
+            <div class="combo-drink">
+                <button type="button" class="combo-drink__opt combo-drink__opt--selected btn-combo-drink" data-idx="${idx}" data-drink="change">🥤 ${item.comboDrink.name} · cambiar</button>
+            </div>
+        `;
+    }
+    return `
+        <div class="combo-drink combo-drink--pending">
+            <span class="combo-drink__label">🥤 Elegí la bebida del combo:</span>
+            ${[...drinks, OTHER_DRINK].map(d => `
+                <button type="button" class="combo-drink__opt btn-combo-drink" data-idx="${idx}" data-drink="${d.id || 'other'}">${d.name}</button>
+            `).join('')}
+        </div>
+    `;
+}
+
+/** Conecta los botones de bebida dibujados por renderItems. */
+export function bindComboDrinks(root, cart, drinks, onChange) {
+    root.querySelectorAll('.btn-combo-drink').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const choice = btn.dataset.drink;
+            let drink = null;
+            if (choice === 'other') {
+                drink = OTHER_DRINK;
+            } else if (choice !== 'change') {
+                const product = drinks.find(d => d.id === choice);
+                if (!product) return;
+                drink = { id: product.id, name: product.name };
+            }
+            cart.setComboDrink(parseInt(btn.dataset.idx, 10), drink);
+            onChange();
+        });
+    });
 }
 
 /**

@@ -1,5 +1,6 @@
 import { supabase } from '../supabase-client.js';
 import { getParaguayIsoRange } from '../utils/date-utils.js';
+import { comboDrinkLine } from '../utils/combo-drinks.js';
 
 export async function createOrder({ items, notes, customerName, cashRegisterId, status = 'ordered', tabId = null, paymentMethod = null }) {
     const total = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
@@ -14,19 +15,22 @@ export async function createOrder({ items, notes, customerName, cashRegisterId, 
     }
 
     // Mapear items al formato JSON que espera la función RPC
-    const rpcItems = items.map(item => {
+    // La bebida de cada combo va como línea aparte, justo después del combo.
+    const rpcItems = items.flatMap(item => {
         let pName = item.productName;
         const note = item.customNotes ? item.customNotes.trim() : '';
         if (note) {
             pName = `${pName} [📝 ${note}]`;
         }
-        return {
+        const line = {
             product_id: item.productId || null,
             product_name: pName,
             price: item.price,
             quantity: item.quantity,
             is_combo: item.isCombo || false
         };
+        const drinkLine = comboDrinkLine(item);
+        return drinkLine ? [line, drinkLine] : [line];
     });
 
     const validTabId = tabId && !String(tabId).startsWith('local-') && !String(tabId).startsWith('fallback-') ? tabId : null;
