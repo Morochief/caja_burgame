@@ -14,7 +14,7 @@ import { qrAuthService } from '../services/qr-auth-service.js';
 import { tabService } from '../services/tab-service.js';
 import { supabase } from '../supabase-client.js';
 import { getPedidosYaPrice, isPedidosYaProduct } from '../utils/product-types.js';
-import { PEDIDOSYA_PAYMENT, buildPedidosYaTag } from '../utils/sales-channel.js';
+import { PEDIDOSYA_PAYMENT, WHATSAPP_RIDER_LABEL, buildPedidosYaTag } from '../utils/sales-channel.js';
 
 // Cada canal de venta tiene su propio carrito y sus notas, para que un pedido
 // de PedidosYa nunca se mezcle con uno del local.
@@ -31,7 +31,7 @@ let searchQuery = '';
 let cart = drafts.local.cart;
 let currentNotes = '';
 let currentCustomerName = '';
-let currentOrderMode = 'salon'; // 'salon', 'llevar', 'delivery'
+let currentOrderMode = 'salon'; // 'salon', 'llevar', 'delivery', 'whatsapp'
 let products = [];
 let categories = [];
 let customers = [];
@@ -454,6 +454,7 @@ function openCartModal(container) {
                                 <button type="button" class="order-mode-btn ${currentOrderMode === 'salon' ? 'order-mode-btn--active' : ''}" data-mode="salon">🍽️ Salón</button>
                                 <button type="button" class="order-mode-btn ${currentOrderMode === 'llevar' ? 'order-mode-btn--active' : ''}" data-mode="llevar">🥡 Llevar</button>
                                 <button type="button" class="order-mode-btn ${currentOrderMode === 'delivery' ? 'order-mode-btn--active' : ''}" data-mode="delivery">🛵 Delivery</button>
+                                <button type="button" class="order-mode-btn ${currentOrderMode === 'whatsapp' ? 'order-mode-btn--active' : ''}" data-mode="whatsapp" title="Pedido por WhatsApp que retira un rider de PedidosYa. El cliente paga por transferencia">📲 WhatsApp + Rider</button>
                             </div>
                         </div>
 
@@ -592,7 +593,17 @@ function openCartModal(container) {
         btn.addEventListener('click', () => {
             overlay.querySelectorAll('.order-mode-btn').forEach(b => b.classList.remove('order-mode-btn--active'));
             btn.classList.add('order-mode-btn--active');
+            const previousMode = currentOrderMode;
             currentOrderMode = btn.dataset.mode || 'salon';
+            if (currentOrderMode === previousMode) return;
+
+            if (currentOrderMode === 'whatsapp') {
+                // El cliente siempre transfiere antes de que salga el rider: ni efectivo ni cuenta abierta
+                overlay.querySelector('.btn-cart-pay-choice[data-method="transferencia"]')?.click();
+                overlay.querySelector('#btn-choice-pos-normal')?.click();
+            } else if (previousMode === 'whatsapp') {
+                overlay.querySelector('.btn-cart-pay-choice[data-method="efectivo"]')?.click();
+            }
         });
     });
 
@@ -880,7 +891,7 @@ function openFastPayModal(container) {
     const existing = document.querySelector('#fast-pay-modal-overlay');
     if (existing) existing.remove();
 
-    const modeLabels = { salon: '🍽️ Salón / Mesa', llevar: '🥡 Para Llevar', delivery: '🛵 Delivery' };
+    const modeLabels = { salon: '🍽️ Salón / Mesa', llevar: '🥡 Para Llevar', delivery: '🛵 Delivery', whatsapp: '📲 WhatsApp + Rider' };
     const modeText = modeLabels[currentOrderMode] || '🍽️ Salón';
 
     const overlay = document.createElement('div');
@@ -1339,7 +1350,7 @@ async function sendOrderToKitchen(container, options = {}) {
     const notes = notesInput ? notesInput.value.trim() : currentNotes.trim();
     const customerName = customerInput ? customerInput.value.trim() : currentCustomerName.trim();
 
-    const modeLabels = { salon: '🍽️ SALÓN', llevar: '🥡 LLEVAR', delivery: '🛵 DELIVERY' };
+    const modeLabels = { salon: '🍽️ SALÓN', llevar: '🥡 LLEVAR', delivery: '🛵 DELIVERY', whatsapp: WHATSAPP_RIDER_LABEL };
     const modeTag = `[${modeLabels[currentOrderMode] || '🍽️ SALÓN'}]`;
 
     // 1. La modalidad va en NOTAS para que Cocina (KDS) y tickets la vean claramente.

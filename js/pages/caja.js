@@ -220,6 +220,7 @@ async function loadCajaData(container) {
                     <h3 style="margin-top: 1.25rem;">🏪 Ventas por Canal</h3>
                     <ul class="breakdown-list">
                         <li><span>🍔 Local (${summary.channels.local.count}):</span> <strong>${formatGs(summary.channels.local.total)}</strong></li>
+                        <li><span>📲 WhatsApp + Rider (${summary.channels.whatsapp.count}):</span> <strong>${formatGs(summary.channels.whatsapp.total)}</strong></li>
                         <li><span>🛵 PedidosYa (${summary.channels.pedidosya.count}):</span> <strong>${formatGs(summary.channels.pedidosya.total)}</strong></li>
                     </ul>
                 </div>
@@ -468,6 +469,7 @@ function setupCajaEvents(container, register, summary) {
             `- PedidosYa (app): ${formatGs(summary.payments.pedidosya || 0)}\n\n` +
             `Ventas por canal:\n` +
             `- Local (${summary.channels.local.count}): ${formatGs(summary.channels.local.total)}\n` +
+            `- WhatsApp + Rider (${summary.channels.whatsapp.count}): ${formatGs(summary.channels.whatsapp.total)}\n` +
             `- PedidosYa (${summary.channels.pedidosya.count}): ${formatGs(summary.channels.pedidosya.total)}\n`
         );
         window.location.href = `mailto:gero@burgame.com?subject=${subject}&body=${body}`;
@@ -1115,6 +1117,7 @@ async function exportCajaExcel(register, summary) {
             ['Crédito', summary.payments.credito || 0],
             ['PedidosYa (app)', summary.payments.pedidosya || 0],
             ['Total canal Local', summary.channels.local.total],
+            ['Total canal WhatsApp + Rider', summary.channels.whatsapp.total],
             ['Total canal PedidosYa', summary.channels.pedidosya.total],
             ['Gastos Totales', summary.totalExpenses],
             ['Efectivo Esperado', summary.expectedCash]
@@ -1533,6 +1536,7 @@ async function downloadClosedCajaExcel(registerId, dateLabel, btn) {
             [''],
             ['--- VENTAS POR CANAL ---'],
             ['Local', channels.local.total],
+            ['WhatsApp + Rider', channels.whatsapp.total],
             ['PedidosYa', channels.pedidosya.total],
             [''],
             ['--- ESTADÍSTICAS ---'],
